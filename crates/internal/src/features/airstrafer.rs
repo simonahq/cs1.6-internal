@@ -1,7 +1,3 @@
-//! Omnidirectional Air Strafer: steers airborne movement in any WASD direction while
-//! keeping `dot(vel, wishdir) <= 0` so GoldSrc `PM_AirAccelerate` applies full lateral
-//! acceleration (`addspeed = 30 - currentspeed > 0`).
-
 use std::cell::Cell;
 
 use crate::config::Config;
@@ -9,11 +5,11 @@ use crate::features::aimbot::wrap_angle;
 use crate::sdk::vec::Vec3;
 use crate::sdk::{buttons, consts, usercmd::UserCmd};
 
-const MAX_STRAFE_SPEED: f32 = 450.0;
 const MOVETYPE_WALK: i32 = 3;
 
 thread_local! {
     static PREV_YAW: Cell<Option<f32>> = const { Cell::new(None) };
+    static ZIGZAG_DIR: Cell<f32> = const { Cell::new(1.0) };
 }
 
 /// Computes desired relative yaw offset (degrees) from WASD movement buttons.
@@ -28,10 +24,15 @@ pub fn wish_yaw_offset(btn: u16) -> f32 {
     (side as f32).atan2(fwd as f32).to_degrees()
 }
 
-/// Pure omnidirectional air-strafe step for `(velocity, yaw_delta, buttons)`.
-/// Uses `>= 90 deg` relative to velocity so `PM_AirAccelerate` receives full `addspeed = 30`.
 #[inline]
-pub fn compute_strafe(cmd: &mut UserCmd, velocity: Vec3, yaw_delta: f32) {
+pub fn compute_strafe(
+    cmd: &mut UserCmd,
+    velocity: Vec3,
+    yaw_delta: f32,
+    frametime: f32,
+    air_accel: f32,
+    wish_speed: f32,
+) {
     let speed_2d = velocity.length_2d();
     let wish_offset = wish_yaw_offset(cmd.buttons);
     let wish_yaw = wrap_angle(cmd.viewangles.y + wish_offset);
@@ -41,28 +42,52 @@ pub fn compute_strafe(cmd: &mut UserCmd, velocity: Vec3, yaw_delta: f32) {
     } else {
         let vel_yaw = velocity.y.atan2(velocity.x).to_degrees();
         let delta = wrap_angle(wish_yaw - vel_yaw);
-        // Slightly past 90 deg guarantees `currentspeed <= 0`, giving full `accelspeed` each tick.
-        // For reversals (> 90 deg), lean further toward `wish_yaw` to reduce turn radius.
-        let turn_angle = 90.0 + (delta.abs() - 90.0).clamp(0.0, 35.0);
 
-        if delta.abs() > 1.5 {
+        let accelspeed = air_accel * wish_speed * frametime.clamp(0.0005, 0.05);
+        let optimal_angle = if speed_2d > 30.0 {
+            ((30.0 - accelspeed).max(0.0) / speed_2d)
+                .clamp(0.0, 1.0)
+                .acos()
+                .to_degrees()
+        } else {
+            90.0
+        };
+        let turn_angle = optimal_angle + (delta.abs() - 90.0).clamp(0.0, 35.0);
+
+        if delta.abs() > 0.1 {
             wrap_angle(vel_yaw + delta.signum() * turn_angle)
         } else if yaw_delta.abs() > 0.05 {
-            wrap_angle(vel_yaw + yaw_delta.signum() * 90.0)
+            wrap_angle(vel_yaw + yaw_delta.signum() * optimal_angle)
         } else {
-            wish_yaw
+            let dir = ZIGZAG_DIR.with(|c| {
+                let d = c.get();
+                c.set(-d);
+                d
+            });
+            wrap_angle(vel_yaw + dir * optimal_angle)
         }
     };
 
+    let move_mag = wish_speed.max(400.0);
     let rel = wrap_angle(move_yaw - cmd.viewangles.y).to_radians();
     let (s, c) = rel.sin_cos();
-    cmd.forwardmove = c * MAX_STRAFE_SPEED;
-    cmd.sidemove = -s * MAX_STRAFE_SPEED;
+    cmd.forwardmove = c * move_mag;
+    cmd.sidemove = -s * move_mag;
 }
 
 /// Runs Omnidirectional Air Strafer while airborne in `MOVETYPE_WALK`.
 #[inline]
-pub fn run(cfg: &Config, cmd: &mut UserCmd, flags: i32, movetype: i32, velocity: Vec3) {
+#[allow(clippy::too_many_arguments)]
+pub fn run(
+    cfg: &Config,
+    cmd: &mut UserCmd,
+    flags: i32,
+    movetype: i32,
+    velocity: Vec3,
+    frametime: f32,
+    maxspeed: f32,
+    client_maxspeed: f32,
+) {
     let cur_yaw = cmd.viewangles.y;
     let prev = PREV_YAW.with(|c| c.replace(Some(cur_yaw)));
 
@@ -73,6 +98,17 @@ pub fn run(cfg: &Config, cmd: &mut UserCmd, flags: i32, movetype: i32, velocity:
         return;
     }
 
+    let (air_accel, mv_maxspeed) = crate::hooks::calc_refdef::last_movevars_air();
+    let wish_speed = if client_maxspeed > 0.0 {
+        client_maxspeed
+    } else if maxspeed > 0.0 {
+        maxspeed
+    } else if mv_maxspeed > 0.0 {
+        mv_maxspeed
+    } else {
+        250.0
+    };
+
     let delta = prev.map(|p| wrap_angle(cur_yaw - p)).unwrap_or(0.0);
-    compute_strafe(cmd, velocity, delta);
+    compute_strafe(cmd, velocity, delta, frametime, air_accel, wish_speed);
 }

@@ -197,8 +197,8 @@ pub mod efx_api {
 /// GoldSrc `PM_*` trace flags (verified from `EV_PlayerTrace`/`PM_PlayerTrace`).
 pub mod trace {
     pub const PM_NORMAL: i32 = 0;
-    pub const PM_STUDIO_BOX: i32 = 0;
-    pub const PM_GLASS_IGNORE: i32 = 1;
+    pub const PM_STUDIO_BOX: i32 = 2;
+    pub const PM_GLASS_IGNORE: i32 = 4;
     pub const PM_WORLD_ONLY: i32 = 8;
 }
 
@@ -264,7 +264,6 @@ pub mod studio {
     pub const SEQ_SEQGROUP: usize = 156;
     pub const SEQ_SIZE: usize = 176;
     pub const SEQGROUP_SIZE: usize = 104;
-
 
     pub const ANIM_OFFSET: usize = 0;
     pub const ANIM_SIZE: usize = 12;
@@ -434,6 +433,8 @@ pub mod pmove {
     pub const SPECTATOR: usize = 0xD8;
     pub const MOVETYPE: usize = 0xDC;
     pub const ONGROUND: usize = 0xE0;
+    pub const MAXSPEED: usize = 0x1F4;
+    pub const CLIENT_MAXSPEED: usize = 0x1F8;
 }
 
 /// Verified 32-bit GoldSrc `ref_params_s` field offsets from `ref_params.h`.
@@ -453,6 +454,8 @@ pub mod movevars {
     pub const GRAVITY: usize = 0x00;
     pub const SKY_NAME: usize = 0x44;
     pub const SKY_NAME_LEN: usize = 32;
+    pub const MAXSPEED: usize = 0x08;
+    pub const AIRACCELERATE: usize = 0x14;
 }
 
 /// Verified 32-bit GoldSrc `local_state_t` and `weapon_data_t` offsets (`entity_state.h`, `weaponinfo.h`).
@@ -484,8 +487,7 @@ const S_START_DYNAMIC_SOUND_SIG: &str =
     "83 EC 0C 83 3D ? ? ? ? 00 D9 44 24 20 89 1C 24 8B 44 24 10 89 74 24 04 8B 54 24 14";
 
 #[cfg(target_os = "windows")]
-const S_START_DYNAMIC_SOUND_SIG: &str =
-    "55 8B EC 83 EC 5C A1 ? ? ? ? 33 C5 89 45 FC 83 3D ? ? ? ? 00 8B 45 08 8B 4D 0C 53 8B 5D 10 89 45 B8 C7 45 AC 00 00 00 00";
+const S_START_DYNAMIC_SOUND_SIG: &str = "55 8B EC 83 EC 5C A1 ? ? ? ? 33 C5 89 45 FC 83 3D ? ? ? ? 00 8B 45 08 8B 4D 0C 53 8B 5D 10 89 45 B8 C7 45 AC 00 00 00 00";
 
 #[cfg(target_os = "linux")]
 const G_HUD_FOV_SIG: AddrSig = AddrSig {
@@ -518,16 +520,13 @@ const G_LAST_FOV_SIG: AddrSig = AddrSig {
 };
 
 #[cfg(target_os = "linux")]
-const MSG_FUNC_SET_FOV_SIG: &str =
-    "56 53 83 EC 24 8B 44 24 34 89 44 24 04 8B 44 24 38 89 04 24 E8 ? ? ? ? E8 ? ? ? ? 89 C3 A1 ? ? ? ? F3 0F 2C 70 0C";
+const MSG_FUNC_SET_FOV_SIG: &str = "56 53 83 EC 24 8B 44 24 34 89 44 24 04 8B 44 24 38 89 04 24 E8 ? ? ? ? E8 ? ? ? ? 89 C3 A1 ? ? ? ? F3 0F 2C 70 0C";
 
 #[cfg(target_os = "windows")]
-const MSG_FUNC_SET_FOV_SIG: &str =
-    "55 8B EC 51 56 57 FF 75 0C FF 75 10 E8 ? ? ? ? 83 C4 08 E8 ? ? ? ? 8B 0D ? ? ? ? 8B F0 68 ? ? ? ? F3 0F 2C 79 0C";
+const MSG_FUNC_SET_FOV_SIG: &str = "55 8B EC 51 56 57 FF 75 0C FF 75 10 E8 ? ? ? ? 83 C4 08 E8 ? ? ? ? 8B 0D ? ? ? ? 8B F0 68 ? ? ? ? F3 0F 2C 79 0C";
 
 #[cfg(target_os = "linux")]
-const R_LOAD_SKYS_SIG: &str =
-    "55 57 56 53 81 EC BC 00 00 00 65 A1 14 00 00 00 89 84 24 AC 00 00 00 31 C0 A1 ? ? ? ? 85 C0 75 6F";
+const R_LOAD_SKYS_SIG: &str = "55 57 56 53 81 EC BC 00 00 00 65 A1 14 00 00 00 89 84 24 AC 00 00 00 31 C0 A1 ? ? ? ? 85 C0 75 6F";
 #[cfg(target_os = "linux")]
 const G_LOAD_SKY_OPERAND_OFFSET: usize = 26;
 
@@ -700,7 +699,7 @@ const ENGINE_STUDIO_IFACE_SIG: AddrSig = AddrSig {
 const G_STUDIO_RENDERER_SIG: AddrSig = AddrSig {
     // `HUD_GetStudioModelInterface`: pushes `&g_StudioRenderer` before `CStudioModelRenderer::Init`.
     pattern: "89 88 ? ? ? ? 89 90 ? ? ? ? 3D B8 00 00 00 72 DF C7 04 24 ? ? ? ? E8",
-    operand_offset: 21,
+    operand_offset: 22,
     adjust: 0,
 };
 
@@ -735,11 +734,15 @@ fn normalize_pe_runtime_addr(module_name: &str, module_bytes_len: usize, raw: us
     if let Some((_, bytes)) = platform::module_bytes(module_name)
         && bytes.len() > 0x40
     {
-        let e_lfanew = u32::from_le_bytes([bytes[0x3C], bytes[0x3D], bytes[0x3E], bytes[0x3F]]) as usize;
+        let e_lfanew =
+            u32::from_le_bytes([bytes[0x3C], bytes[0x3D], bytes[0x3E], bytes[0x3F]]) as usize;
         if e_lfanew + 0x38 <= bytes.len() {
             let ib = &bytes[e_lfanew + 0x34..e_lfanew + 0x38];
             let preferred = u32::from_le_bytes([ib[0], ib[1], ib[2], ib[3]]) as usize;
-            if preferred != 0 && raw >= preferred && raw < preferred.saturating_add(module_bytes_len) {
+            if preferred != 0
+                && raw >= preferred
+                && raw < preferred.saturating_add(module_bytes_len)
+            {
                 return module_base + (raw - preferred);
             }
         }
@@ -831,7 +834,8 @@ impl Offsets {
         }
 
         if let Some((hw_base, hw_bytes)) = platform::module_bytes(HW_MODULE) {
-            out.g_world_to_screen = resolve_sig_runtime(HW_MODULE, hw_bytes, &G_WORLD_TO_SCREEN_SIG);
+            out.g_world_to_screen =
+                resolve_sig_runtime(HW_MODULE, hw_bytes, &G_WORLD_TO_SCREEN_SIG);
             out.g_screenfade = resolve_sig_runtime(HW_MODULE, hw_bytes, &G_SCREENFADE_SIG);
             if let Ok(pat) = parse_pattern(S_START_DYNAMIC_SOUND_SIG)
                 && let Some(off) = scan_bytes(hw_bytes, &pat)

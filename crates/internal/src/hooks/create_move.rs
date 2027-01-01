@@ -65,23 +65,24 @@ fn run_movement_features(
             && state.fall_velocity > 0.0);
     let ground_height = if need_ground_height {
         let ev = api.and_then(EventApi::from_engine);
-        crate::features::double_duck::height_to_ground(state.origin, state.flags, ev)
+        crate::features::double_duck::height_to_ground(state.origin, state.flags, state.usehull, ev)
     } else {
         None
     };
 
     crate::features::bhop::run(cfg, cmd, state.flags);
-    crate::features::double_duck::run(
+    crate::features::double_duck::run(cfg, cmd, state.flags, ground_height);
+    crate::features::fastrun::run(cfg, cmd, state.flags, speed_2d, state.fall_velocity);
+    crate::features::airstrafer::run(
         cfg,
         cmd,
         state.flags,
-        state.in_duck,
-        state.usehull,
-        state.old_buttons,
-        ground_height,
+        state.movetype,
+        state.velocity,
+        frametime,
+        state.maxspeed,
+        state.client_maxspeed,
     );
-    crate::features::fastrun::run(cfg, cmd, state.flags, speed_2d, state.fall_velocity);
-    crate::features::airstrafer::run(cfg, cmd, state.flags, state.movetype, state.velocity);
     crate::features::jumpbug::run(
         cfg,
         cmd,

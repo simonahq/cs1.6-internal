@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
-use crate::core::offsets::{Offsets, cl_entity as ce, ref_params as rp, trace};
+use crate::core::offsets::{Offsets, cl_entity as ce, movevars as mv, ref_params as rp, trace};
 use crate::sdk::engine::EngineApi;
 use crate::sdk::event_api::EventApi;
 use crate::sdk::vec::Vec3;
@@ -26,6 +26,17 @@ static LAST_RIGHT_Y: AtomicU32 = AtomicU32::new(0);
 static LAST_RIGHT_Z: AtomicU32 = AtomicU32::new(0);
 static LAST_MOVEVARS: AtomicUsize = AtomicUsize::new(0);
 static IN_CALC_REFDEF: AtomicBool = AtomicBool::new(false);
+static LAST_AIR_ACCEL: AtomicU32 = AtomicU32::new(10.0f32.to_bits());
+static LAST_MV_MAXSPEED: AtomicU32 = AtomicU32::new(250.0f32.to_bits());
+
+/// Returns `(airaccelerate, maxspeed)` captured from `movevars_s`.
+#[inline]
+pub fn last_movevars_air() -> (f32, f32) {
+    (
+        f32::from_bits(LAST_AIR_ACCEL.load(Ordering::Acquire)),
+        f32::from_bits(LAST_MV_MAXSPEED.load(Ordering::Acquire)),
+    )
+}
 
 /// Returns `true` while `V_CalcRefdef` is executing so `CL_IsThirdPerson` does not corrupt
 /// GoldSrc's camera angles (`cam_ofs`) while still enabling 3rd-person player model rendering.
@@ -59,6 +70,8 @@ pub fn last_movevars() -> usize {
 #[inline]
 pub fn clear_movevars() {
     LAST_MOVEVARS.store(0, Ordering::Release);
+    LAST_AIR_ACCEL.store(10.0f32.to_bits(), Ordering::Release);
+    LAST_MV_MAXSPEED.store(250.0f32.to_bits(), Ordering::Release);
 }
 
 /// Returns the pre-zeroed `ref_params_s::punchangle` captured before `V_CalcRefdef`.
@@ -137,6 +150,19 @@ unsafe extern "C" fn hooked_v_calc_refdef(pparams: *mut u8) {
     let cam_right = unsafe { read_vec3(pparams, rp::RIGHT) };
     let movevars = unsafe { pparams.add(rp::MOVEVARS).cast::<usize>().read_unaligned() };
     LAST_MOVEVARS.store(movevars, Ordering::Release);
+
+    if movevars != 0 {
+        let mv_ptr = movevars as *const u8;
+        let aa = unsafe { mv_ptr.add(mv::AIRACCELERATE).cast::<f32>().read_unaligned() };
+        let ms = unsafe { mv_ptr.add(mv::MAXSPEED).cast::<f32>().read_unaligned() };
+        if aa.is_finite() && aa > 0.0 {
+            LAST_AIR_ACCEL.store(aa.to_bits(), Ordering::Release);
+        }
+        if ms.is_finite() && ms > 0.0 {
+            LAST_MV_MAXSPEED.store(ms.to_bits(), Ordering::Release);
+        }
+    }
+
     LAST_FWD_X.store(cam_fwd.x.to_bits(), Ordering::Release);
     LAST_FWD_Y.store(cam_fwd.y.to_bits(), Ordering::Release);
     LAST_FWD_Z.store(cam_fwd.z.to_bits(), Ordering::Release);

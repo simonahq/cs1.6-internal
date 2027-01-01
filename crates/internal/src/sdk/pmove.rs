@@ -19,6 +19,8 @@ pub struct PlayerMoveState {
     pub dead: bool,
     pub spectator: bool,
     pub movetype: i32,
+    pub maxspeed: f32,
+    pub client_maxspeed: f32,
 }
 
 /// Reads live `playermove_s` state from the address of the global `playermove_s *` variable.
@@ -47,16 +49,37 @@ pub unsafe fn read_state_from_ptr_var(pmove_var_addr: usize) -> Option<PlayerMov
     let orig = unsafe { pmove.add(off::ORIGIN).cast::<[f32; 3]>().read_unaligned() };
     let vel = unsafe { pmove.add(off::VELOCITY).cast::<[f32; 3]>().read_unaligned() };
     let vofs = unsafe { pmove.add(off::VIEW_OFS).cast::<[f32; 3]>().read_unaligned() };
-    let pa = unsafe { pmove.add(off::PUNCHANGLE).cast::<[f32; 3]>().read_unaligned() };
-    let next_primary_attack =
-        unsafe { pmove.add(off::FL_NEXT_PRIMARY_ATTACK).cast::<f32>().read_unaligned() };
+    let pa = unsafe {
+        pmove
+            .add(off::PUNCHANGLE)
+            .cast::<[f32; 3]>()
+            .read_unaligned()
+    };
+    let next_primary_attack = unsafe {
+        pmove
+            .add(off::FL_NEXT_PRIMARY_ATTACK)
+            .cast::<f32>()
+            .read_unaligned()
+    };
     let in_duck = unsafe { pmove.add(off::B_IN_DUCK).cast::<i32>().read() } != 0;
-    let fall_velocity = unsafe { pmove.add(off::FL_FALL_VELOCITY).cast::<f32>().read_unaligned() };
+    let fall_velocity = unsafe {
+        pmove
+            .add(off::FL_FALL_VELOCITY)
+            .cast::<f32>()
+            .read_unaligned()
+    };
     let usehull = unsafe { pmove.add(off::USEHULL).cast::<i32>().read() };
     let old_buttons = unsafe { pmove.add(off::OLD_BUTTONS).cast::<i32>().read() };
     let dead = unsafe { pmove.add(off::DEAD).cast::<i32>().read() } != 0;
     let spectator = unsafe { pmove.add(off::SPECTATOR).cast::<i32>().read() } != 0;
     let movetype = unsafe { pmove.add(off::MOVETYPE).cast::<i32>().read() };
+    let maxspeed = unsafe { pmove.add(off::MAXSPEED).cast::<f32>().read_unaligned() };
+    let client_maxspeed = unsafe {
+        pmove
+            .add(off::CLIENT_MAXSPEED)
+            .cast::<f32>()
+            .read_unaligned()
+    };
 
     Some(PlayerMoveState {
         origin: Vec3::new(orig[0], orig[1], orig[2]),
@@ -72,5 +95,7 @@ pub unsafe fn read_state_from_ptr_var(pmove_var_addr: usize) -> Option<PlayerMov
         dead,
         spectator,
         movetype,
+        maxspeed,
+        client_maxspeed,
     })
 }
