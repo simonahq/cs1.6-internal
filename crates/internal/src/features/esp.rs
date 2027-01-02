@@ -4,6 +4,7 @@ use imgui::Ui;
 
 use crate::config::Config;
 use crate::config::config::{EspGroupConfig, EspZone};
+use crate::core::constants::esp;
 use crate::sdk::cl_entity::{
     DropKind, PlayerSnapshot, collect_drops, collect_players, collect_sound_rings,
     is_point_visible, local_player_eye,
@@ -11,10 +12,7 @@ use crate::sdk::cl_entity::{
 use crate::sdk::engine::EngineApi;
 use crate::sdk::event_api::EventApi;
 use crate::sdk::studio::{EngineStudioApi, WorldHitbox};
-use crate::sdk::vec::Vec3;
-
-const OUTLINE_RGBA: [f32; 4] = [0.0, 0.0, 0.0, 0.75];
-const HEALTH_BG_RGBA: [f32; 4] = [0.05, 0.05, 0.07, 0.75];
+use crate::sdk::vector::Vec3;
 
 /// Projects a 3D world point using GoldSrc's 4x4 column-major `gWorldToScreen` matrix.
 /// Guards against near-plane blowup so boxes never explode across the screen.
@@ -90,7 +88,9 @@ fn draw_oof_arrow(
     let left = [base[0] + perp[0] * half_w, base[1] + perp[1] * half_w];
     let right = [base[0] - perp[0] * half_w, base[1] - perp[1] * half_w];
 
-    dl.add_triangle(tip, left, right, color).filled(true).build();
+    dl.add_triangle(tip, left, right, color)
+        .filled(true)
+        .build();
     dl.add_triangle(tip, left, right, outline)
         .thickness(1.2)
         .build();
@@ -195,7 +195,7 @@ fn try_draw_oof_arrow(
             env.screen[1],
             dir,
             fade_rgba(group.oof_color, alpha),
-            fade_rgba(OUTLINE_RGBA, alpha),
+            fade_rgba(esp::OUTLINE_RGBA, alpha),
         );
     }
 }
@@ -250,7 +250,7 @@ fn draw_health_bar(
             )
         }
     };
-    dl.add_rect(bg_min, bg_max, fade_rgba(HEALTH_BG_RGBA, alpha))
+    dl.add_rect(bg_min, bg_max, fade_rgba(esp::HEALTH_BG_RGBA, alpha))
         .filled(true)
         .build();
     dl.add_rect(fg_min, fg_max, fade_rgba(color, alpha))
@@ -329,7 +329,7 @@ fn render_drops<F: Fn(Vec3) -> Option<[f32; 2]>>(
                 icon_h,
                 kind,
                 color,
-                OUTLINE_RGBA,
+                esp::OUTLINE_RGBA,
             );
         }
         if show_text {
@@ -340,7 +340,7 @@ fn render_drops<F: Fn(Vec3) -> Option<[f32; 2]>>(
             } else {
                 pos[1] - ts[1] * 0.5
             };
-            dl.add_text([tx + 1.0, ty + 1.0], OUTLINE_RGBA, &d.label);
+            dl.add_text([tx + 1.0, ty + 1.0], esp::OUTLINE_RGBA, &d.label);
             dl.add_text([tx, ty], color, &d.label);
         }
     }
@@ -435,7 +435,7 @@ fn render_player<F: Fn(Vec3) -> Option<[f32; 2]>>(
     }
 
     let a = p.alpha;
-    let outline = fade_rgba(OUTLINE_RGBA, a);
+    let outline = fade_rgba(esp::OUTLINE_RGBA, a);
     let box_color = fade_rgba(
         if visible {
             group.box_visible
@@ -566,7 +566,6 @@ fn render_player<F: Fn(Vec3) -> Option<[f32; 2]>>(
         }
     }
 
-    // Render Top & Bottom zones horizontally in one centered row (e.g. `Name  DORMANT`).
     let center_x = (left_x + right_x) * 0.5;
     draw_centered_row(ui, dl, &top_row, center_x, top_y - off.top, true, outline);
     draw_centered_row(ui, dl, &bot_row, center_x, bot_y + off.bot, false, outline);

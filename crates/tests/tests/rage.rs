@@ -1,13 +1,13 @@
-use simona_cs16::config::storage::{deserialize_into, serialize};
 use simona_cs16::config::Config;
+use simona_cs16::config::storage::{deserialize_into, serialize};
 use simona_cs16::core::silent_angles::{AnglePriority, SilentAngles};
-use simona_cs16::features::antiaim;
-use simona_cs16::features::autowall::scale_damage;
+use simona_cs16::features::anti_aim;
+use simona_cs16::features::auto_wall::scale_damage;
 use simona_cs16::features::ragebot::{apply_auto_stop, compute_hitchance, generate_multipoints};
 use simona_cs16::features::targeting::TargetBox;
-use simona_cs16::sdk::consts;
-use simona_cs16::sdk::usercmd::UserCmd;
-use simona_cs16::sdk::vec::Vec3;
+use simona_cs16::sdk::constants;
+use simona_cs16::sdk::user_cmd::UserCmd;
+use simona_cs16::sdk::vector::Vec3;
 use simona_cs16::sdk::weapons::WeaponSlot;
 
 #[test]
@@ -86,24 +86,29 @@ fn min_damage_override_and_auto_stop_work() {
         sidemove: -120.0,
         ..UserCmd::default()
     };
-    apply_auto_stop(&mut cmd, consts::FL_ONGROUND, Vec3::new(200.0, 100.0, 0.0));
+    apply_auto_stop(
+        &mut cmd,
+        constants::FL_ONGROUND,
+        Vec3::new(200.0, 100.0, 0.0),
+        450.0,
+    );
     assert!(cmd.forwardmove < 0.0);
     assert!(cmd.sidemove > 0.0);
 }
 
 #[test]
 fn antiaim_angles_manuals_and_ragebot_priority() {
-    let down_back = antiaim::compute_angles(0.0, 10.0, 1, 1, false, false, 0.0, 45.0, 12.0, 0, 1.0);
+    let down_back = anti_aim::compute_angles(0.0, 10.0, 1, 1, false, false, 0.0, 45.0, 12.0, 0, 1.0);
     assert!((down_back.x - 89.0).abs() < 0.01);
     assert!((down_back.y - (-170.0)).abs() < 0.01);
 
-    let man_l = antiaim::compute_angles(0.0, 10.0, 1, 1, true, false, 0.0, 45.0, 12.0, 0, 1.0);
+    let man_l = anti_aim::compute_angles(0.0, 10.0, 1, 1, true, false, 0.0, 45.0, 12.0, 0, 1.0);
     assert!((man_l.y - 100.0).abs() < 0.01);
-    let man_r = antiaim::compute_angles(0.0, 10.0, 1, 1, false, true, 0.0, 45.0, 12.0, 0, 1.0);
+    let man_r = anti_aim::compute_angles(0.0, 10.0, 1, 1, false, true, 0.0, 45.0, 12.0, 0, 1.0);
     assert!((man_r.y - (-80.0)).abs() < 0.01);
 
-    let j0 = antiaim::compute_angles(0.0, 0.0, 4, 2, false, false, 0.0, 30.0, 12.0, 0, 1.0);
-    let j1 = antiaim::compute_angles(0.0, 0.0, 4, 2, false, false, 0.0, 30.0, 12.0, 1, 1.0);
+    let j0 = anti_aim::compute_angles(0.0, 0.0, 4, 2, false, false, 0.0, 30.0, 12.0, 0, 1.0);
+    let j1 = anti_aim::compute_angles(0.0, 0.0, 4, 2, false, false, 0.0, 30.0, 12.0, 1, 1.0);
     assert!((j0.x - 89.0).abs() < 0.01);
     assert!((j1.x - (-89.0)).abs() < 0.01);
     assert!((j0.y - j1.y).abs() > 10.0);
@@ -158,8 +163,22 @@ fn rage_and_antiaim_config_roundtrip() {
     assert!((loaded.rage.global().min_damage.value - 40.0).abs() < 0.1);
     assert!(loaded.rage.global().min_damage_override.value);
     assert!((loaded.rage.global().min_damage_override_val.value - 8.0).abs() < 0.1);
-    assert!(loaded.rage.active_profile(Some(WeaponSlot::Awp)).override_global);
-    assert!((loaded.rage.active_profile(Some(WeaponSlot::Awp)).min_damage.value - 95.0).abs() < 0.1);
+    assert!(
+        loaded
+            .rage
+            .active_profile(Some(WeaponSlot::Awp))
+            .override_global
+    );
+    assert!(
+        (loaded
+            .rage
+            .active_profile(Some(WeaponSlot::Awp))
+            .min_damage
+            .value
+            - 95.0)
+            .abs()
+            < 0.1
+    );
     assert!(loaded.antiaim.enabled.value);
     assert_eq!(loaded.antiaim.pitch_mode, 4);
     assert_eq!(loaded.antiaim.yaw_mode, 2);

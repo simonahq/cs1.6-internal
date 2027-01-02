@@ -2,17 +2,12 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use crate::core::offsets::{cl_entity as off, entity_state as es, extra_info, model, trace};
+use crate::core::constants::visibility;
+use crate::core::offsets::{cl_entity, entity_state, extra_info, model, trace};
 use crate::sdk::engine::EngineApi;
 use crate::sdk::event_api::EventApi;
 use crate::sdk::studio::{self, EngineStudioApi, WorldHitbox};
-use crate::sdk::vec::Vec3;
-
-const DEFAULT_VIEWHEIGHT_Z: f32 = 17.0;
-const WALL_CLEAR_FRACTION: f32 = 0.98;
-const DORMANT_FADE_SECS: f32 = 8.0;
-const SOUND_RING_LIFETIME_SECS: f32 = 1.2;
-const MAX_SOUND_RINGS: usize = 64;
+use crate::sdk::vector::Vec3;
 
 #[derive(Debug, Clone)]
 pub struct PlayerSnapshot {
@@ -66,11 +61,11 @@ struct SoundRing {
 }
 
 fn dormant_cache() -> &'static Mutex<Vec<DormantSlot>> {
-    DORMANT_CACHE.get_or_init(|| Mutex::new(vec![DormantSlot::default(); 65]))
+    DORMANT_CACHE.get_or_init(|| Mutex::new(vec![DormantSlot::default(); visibility::MAX_PLAYER_SLOTS]))
 }
 
 fn sound_rings() -> &'static Mutex<Vec<SoundRing>> {
-    SOUND_RINGS.get_or_init(|| Mutex::new(Vec::with_capacity(MAX_SOUND_RINGS)))
+    SOUND_RINGS.get_or_init(|| Mutex::new(Vec::with_capacity(visibility::MAX_SOUND_RINGS)))
 }
 
 /// Appends a world-space sound ring event (pruning oldest when at capacity).
@@ -81,7 +76,7 @@ pub fn record_sound_ring(origin: Vec3, is_teammate: bool, now: f32) {
         return;
     }
     if let Ok(mut rings) = sound_rings().lock() {
-        if rings.len() >= MAX_SOUND_RINGS {
+        if rings.len() >= visibility::MAX_SOUND_RINGS {
             rings.remove(0);
         }
         rings.push(SoundRing {
@@ -97,11 +92,11 @@ pub fn collect_sound_rings(now: f32) -> Vec<(Vec3, bool, f32)> {
     let Ok(mut rings) = sound_rings().lock() else {
         return Vec::new();
     };
-    rings.retain(|r| now >= r.created_at && (now - r.created_at) < SOUND_RING_LIFETIME_SECS);
+    rings.retain(|r| now >= r.created_at && (now - r.created_at) < visibility::SOUND_RING_LIFETIME_SECS);
     rings
         .iter()
         .map(|r| {
-            let progress = ((now - r.created_at) / SOUND_RING_LIFETIME_SECS).clamp(0.0, 1.0);
+            let progress = ((now - r.created_at) / visibility::SOUND_RING_LIFETIME_SECS).clamp(0.0, 1.0);
             (r.origin, r.is_teammate, progress)
         })
         .collect()
@@ -141,8 +136,16 @@ pub fn on_dynamic_sound(
         .or_else(|| api.client_time())
         .unwrap_or(0.0);
 
-    let mins = Vec3::new(origin.x - 16.0, origin.y - 16.0, origin.z - 36.0);
-    let maxs = Vec3::new(origin.x + 16.0, origin.y + 16.0, origin.z + 36.0);
+    let mins = Vec3::new(
+        origin.x - visibility::DEFAULT_HULL_HALF_W,
+        origin.y - visibility::DEFAULT_HULL_HALF_W,
+        origin.z - visibility::DEFAULT_HULL_HALF_Z,
+    );
+    let maxs = Vec3::new(
+        origin.x + visibility::DEFAULT_HULL_HALF_W,
+        origin.y + visibility::DEFAULT_HULL_HALF_W,
+        origin.z + visibility::DEFAULT_HULL_HALF_Z,
+    );
     if let Ok(mut cache) = dormant_cache().lock() {
         let slot = &mut cache[entnum as usize];
         slot.last_seen = client_time;
@@ -221,16 +224,16 @@ unsafe fn read_extra_info(base_addr: usize, idx: i32) -> (i16, bool, i32) {
 
 /// Reads a non-zero world origin from `ent->origin`, falling back to `curstate.origin`.
 fn read_nonzero_origin(ent: *const u8) -> Option<Vec3> {
-    let mut origin = unsafe { read_vec3(ent, off::ORIGIN) };
+    let mut origin = unsafe { read_vec3(ent, cl_entity::ORIGIN) };
     if origin.x == 0.0 && origin.y == 0.0 && origin.z == 0.0 {
-        origin = unsafe { read_vec3(ent, off::CURSTATE + es::ORIGIN) };
+        origin = unsafe { read_vec3(ent, cl_entity::CURSTATE + entity_state::ORIGIN) };
     }
     (origin.x != 0.0 || origin.y != 0.0 || origin.z != 0.0).then_some(origin)
 }
 
 /// Reads the null-terminated model name referenced by `ent->model`.
 unsafe fn read_entity_model_name<'a>(ent: *const u8) -> Option<&'a str> {
-    let model_ptr = unsafe { ent.add(off::MODEL).cast::<usize>().read_unaligned() } as *const u8;
+    let model_ptr = unsafe { ent.add(cl_entity::MODEL).cast::<usize>().read_unaligned() } as *const u8;
     if model_ptr.is_null() {
         return None;
     }
@@ -251,17 +254,17 @@ fn for_each_world_entity(
     let Some(local) = api.local_player() else {
         return;
     };
-    let local_msg = unsafe { read_i32(local, off::CURSTATE_MESSAGENUM) };
-    let start = (max_clients + 1).max(33);
+    let local_msg = unsafe { read_i32(local, cl_entity::CURSTATE_MESSAGENUM) };
+    let start = (max_clients + 1).max(visibility::WORLD_ENTITY_START);
 
     for idx in start..=max_idx {
         let Some(ent) = api.entity_by_index(idx) else {
             continue;
         };
-        if unsafe { read_i32(ent, off::PLAYER) } != 0 {
+        if unsafe { read_i32(ent, cl_entity::PLAYER) } != 0 {
             continue;
         }
-        let msg = unsafe { read_i32(ent, off::CURSTATE_MESSAGENUM) };
+        let msg = unsafe { read_i32(ent, cl_entity::CURSTATE_MESSAGENUM) };
         if (local_msg - msg).abs() > max_msg_delta {
             continue;
         }
@@ -289,7 +292,7 @@ pub fn local_player_origin(api: EngineApi) -> Option<Vec3> {
 /// Returns the local player entity index, or 0 when unavailable.
 pub fn local_player_index(api: EngineApi) -> i32 {
     api.local_player()
-        .map(|local| unsafe { read_i32(local, off::INDEX) })
+        .map(|local| unsafe { read_i32(local, cl_entity::INDEX) })
         .unwrap_or(0)
 }
 
@@ -303,11 +306,11 @@ pub fn is_local_player_spectating(api: EngineApi, extra_info_addr: usize) -> boo
     let Some(local) = api.local_player() else {
         return true;
     };
-    let local_idx = unsafe { read_i32(local, off::INDEX) };
+    let local_idx = unsafe { read_i32(local, cl_entity::INDEX) };
     if local_idx <= 0 {
         return true;
     }
-    let iuser1 = unsafe { read_i32(local, off::CURSTATE + es::IUSER1) };
+    let iuser1 = unsafe { read_i32(local, cl_entity::CURSTATE + entity_state::IUSER1) };
     if iuser1 != 0 || api.is_player_spectator(local_idx) {
         return true;
     }
@@ -336,7 +339,7 @@ pub fn local_player_eye(api: EngineApi) -> Option<Vec3> {
     let origin = local_player_origin(api)?;
     let view_offset = EventApi::from_engine(api)
         .and_then(|ev| ev.local_player_viewheight())
-        .unwrap_or(Vec3::new(0.0, 0.0, DEFAULT_VIEWHEIGHT_Z));
+        .unwrap_or(Vec3::new(0.0, 0.0, visibility::DEFAULT_VIEWHEIGHT_Z));
     Some(origin.add(view_offset))
 }
 
@@ -345,18 +348,15 @@ pub fn is_point_visible(eye: Vec3, point: Vec3, event_api: Option<EventApi>) -> 
     let Some(ev) = event_api else {
         return true;
     };
-    ev.set_trace_hull(2);
-    let Some(tr) = ev.player_trace(eye, point, trace::PM_WORLD_ONLY, -1) else {
+    ev.set_trace_hull(trace::HULL_POINT);
+    let Some(tr) = ev.player_trace(eye, point, trace::PM_WORLD_ONLY, trace::NO_IGNORE_ENT) else {
         return true;
     };
-    tr.startsolid == 0 && tr.fraction >= WALL_CLEAR_FRACTION
+    tr.startsolid == 0 && tr.fraction >= visibility::WALL_CLEAR_FRACTION
 }
 
 /// Builds a world-space AABB from the entity's studio hitboxes, falling back to model/state bounds.
-fn bounds_from_hitboxes(
-    ent: *const u8,
-    hitboxes: &[WorldHitbox],
-) -> Option<(Vec3, Vec3)> {
+fn bounds_from_hitboxes(ent: *const u8, hitboxes: &[WorldHitbox]) -> Option<(Vec3, Vec3)> {
     if !hitboxes.is_empty() {
         let mut mins = Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY);
         let mut maxs = Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
@@ -383,7 +383,7 @@ fn resolve_dormant_player(
 ) -> Option<PlayerSnapshot> {
     let prev = slot.snapshot.as_ref()?;
     let age = (client_time - slot.last_seen).max(0.0);
-    if client_time > 0.0 && (client_time < slot.last_seen || age >= DORMANT_FADE_SECS) {
+    if client_time > 0.0 && (client_time < slot.last_seen || age >= visibility::DORMANT_FADE_SECS) {
         slot.snapshot = None;
         return None;
     }
@@ -393,7 +393,7 @@ fn resolve_dormant_player(
     faded.dormant = true;
     faded.dormant_age = age;
     faded.alpha = if client_time > 0.0 {
-        (1.0 - age / DORMANT_FADE_SECS).clamp(0.15, 0.85)
+        (1.0 - age / visibility::DORMANT_FADE_SECS).clamp(0.15, 0.85)
     } else {
         0.85
     };
@@ -419,14 +419,22 @@ fn build_live_player_snapshot(
     // Per-tick exact bone solve: aim geometry is never served from a render-frame cache.
     let hitboxes = studio::world_hitboxes(ent, player_info, client_time);
     let (mins, maxs) = bounds_from_hitboxes(ent, &hitboxes).unwrap_or_else(|| {
-        let cmin = unsafe { read_vec3(ent, off::CURSTATE + es::MINS) };
-        let cmax = unsafe { read_vec3(ent, off::CURSTATE + es::MAXS) };
+        let cmin = unsafe { read_vec3(ent, cl_entity::CURSTATE + entity_state::MINS) };
+        let cmax = unsafe { read_vec3(ent, cl_entity::CURSTATE + entity_state::MAXS) };
         let (local_min, local_max) = if cmax.x > cmin.x && cmax.z > cmin.z {
             (cmin, cmax)
         } else {
             (
-                Vec3::new(-16.0, -16.0, -36.0),
-                Vec3::new(16.0, 16.0, 36.0),
+                Vec3::new(
+                    -visibility::DEFAULT_HULL_HALF_W,
+                    -visibility::DEFAULT_HULL_HALF_W,
+                    -visibility::DEFAULT_HULL_HALF_Z,
+                ),
+                Vec3::new(
+                    visibility::DEFAULT_HULL_HALF_W,
+                    visibility::DEFAULT_HULL_HALF_W,
+                    visibility::DEFAULT_HULL_HALF_Z,
+                ),
             )
         };
         (
@@ -443,9 +451,9 @@ fn build_live_player_snapshot(
         )
     });
 
-    let ducking = unsafe { read_i32(ent, off::CURSTATE + es::USEHULL) } == 1;
+    let ducking = unsafe { read_i32(ent, cl_entity::CURSTATE + entity_state::USEHULL) } == 1;
     let name = api.player_name(idx).unwrap_or_default();
-    let weaponmodel = unsafe { read_i32(ent, off::CURSTATE + es::WEAPONMODEL) };
+    let weaponmodel = unsafe { read_i32(ent, cl_entity::CURSTATE + entity_state::WEAPONMODEL) };
     let weapon = api
         .model_name_by_index(weaponmodel)
         .and_then(|n| classify_weapon_model(&n))
@@ -485,11 +493,11 @@ pub fn collect_players(
     let Some(local) = api.local_player() else {
         return Vec::new();
     };
-    let local_idx = unsafe { read_i32(local, off::INDEX) };
+    let local_idx = unsafe { read_i32(local, cl_entity::INDEX) };
     if local_idx <= 0 || local_idx > max_clients {
         return Vec::new();
     }
-    let local_msg = unsafe { read_i32(local, off::CURSTATE_MESSAGENUM) };
+    let local_msg = unsafe { read_i32(local, cl_entity::CURSTATE_MESSAGENUM) };
     let (local_team, _, _) = unsafe { read_extra_info(extra_info_addr, local_idx) };
     let studio_api = EngineStudioApi::from_addr(studio_iface_addr);
     let client_time = studio_api
@@ -508,12 +516,12 @@ pub fn collect_players(
         let Some(ent) = api.entity_by_index(idx) else {
             continue;
         };
-        let is_player = unsafe { read_i32(ent, off::PLAYER) } != 0;
+        let is_player = unsafe { read_i32(ent, cl_entity::PLAYER) } != 0;
         if !is_player {
             continue;
         }
-        let model = unsafe { ent.add(off::MODEL).cast::<usize>().read_unaligned() };
-        let msg = unsafe { read_i32(ent, off::CURSTATE_MESSAGENUM) };
+        let model = unsafe { ent.add(cl_entity::MODEL).cast::<usize>().read_unaligned() };
+        let msg = unsafe { read_i32(ent, cl_entity::CURSTATE_MESSAGENUM) };
         let (team, dead, health) = unsafe { read_extra_info(extra_info_addr, idx) };
         let is_teammate = local_team != 0 && team == local_team;
 
@@ -524,7 +532,7 @@ pub fn collect_players(
             continue;
         }
 
-        let in_pvs = model != 0 && (local_msg - msg).abs() <= 10;
+        let in_pvs = model != 0 && (local_msg - msg).abs() <= visibility::PVS_MSG_DELTA;
         if !in_pvs {
             if let Some(ref mut slots) = cache
                 && let Some(faded) = resolve_dormant_player(
@@ -659,18 +667,23 @@ pub fn classify_drop_model(model_name: &str) -> Option<(DropKind, &'static str)>
 /// Collects active dropped weapons, grenades, C4, defuse kits, and items in the current PVS.
 pub fn collect_drops(api: EngineApi) -> Vec<WorldDrop> {
     let mut out = Vec::new();
-    for_each_world_entity(api, 1024, 20, |_idx, name, origin| {
-        if let Some((kind, label)) = classify_drop_model(name)
-            && let Some(origin) = origin
-        {
-            out.push(WorldDrop {
-                kind,
-                label: label.to_owned(),
-                origin,
-            });
-        }
-        false
-    });
+    for_each_world_entity(
+        api,
+        visibility::MAX_WORLD_ENTITY_INDEX,
+        visibility::DROP_MSG_DELTA,
+        |_idx, name, origin| {
+            if let Some((kind, label)) = classify_drop_model(name)
+                && let Some(origin) = origin
+            {
+                out.push(WorldDrop {
+                    kind,
+                    label: label.to_owned(),
+                    origin,
+                });
+            }
+            false
+        },
+    );
     out
 }
 
@@ -679,11 +692,11 @@ pub fn collect_spectators(api: EngineApi) -> Vec<String> {
     let Some(local) = api.local_player() else {
         return Vec::new();
     };
-    let local_idx = unsafe { read_i32(local, off::INDEX) };
+    let local_idx = unsafe { read_i32(local, cl_entity::INDEX) };
     if local_idx <= 0 {
         return Vec::new();
     }
-    let local_msg = unsafe { read_i32(local, off::CURSTATE_MESSAGENUM) };
+    let local_msg = unsafe { read_i32(local, cl_entity::CURSTATE_MESSAGENUM) };
     let max_clients = api.max_clients().clamp(0, 64);
 
     let mut out = Vec::new();
@@ -694,12 +707,12 @@ pub fn collect_spectators(api: EngineApi) -> Vec<String> {
         let Some(ent) = api.entity_by_index(idx) else {
             continue;
         };
-        let msg = unsafe { read_i32(ent, off::CURSTATE_MESSAGENUM) };
-        if (local_msg - msg).abs() > 16 {
+        let msg = unsafe { read_i32(ent, cl_entity::CURSTATE_MESSAGENUM) };
+        if (local_msg - msg).abs() > visibility::SPECTATOR_MSG_DELTA {
             continue;
         }
-        let iuser1 = unsafe { read_i32(ent, off::CURSTATE + es::IUSER1) };
-        let iuser2 = unsafe { read_i32(ent, off::CURSTATE + es::IUSER2) };
+        let iuser1 = unsafe { read_i32(ent, cl_entity::CURSTATE + entity_state::IUSER1) };
+        let iuser2 = unsafe { read_i32(ent, cl_entity::CURSTATE + entity_state::IUSER2) };
         if iuser1 != 0 && iuser2 == local_idx {
             let name = api
                 .player_name(idx)
@@ -728,25 +741,30 @@ pub struct ThrownGrenade {
 /// Collects active grenade world entities (`w_hegrenade`/`w_flashbang`/`w_smokegrenade`) in PVS.
 pub fn collect_thrown_grenades(api: EngineApi) -> Vec<ThrownGrenade> {
     let mut out = Vec::new();
-    for_each_world_entity(api, 512, 6, |idx, name, origin| {
-        let kind = if ends_with_ascii_ci(name, "w_hegrenade.mdl") {
-            ThrownGrenadeKind::He
-        } else if ends_with_ascii_ci(name, "w_flashbang.mdl") {
-            ThrownGrenadeKind::Flash
-        } else if ends_with_ascii_ci(name, "w_smokegrenade.mdl") {
-            ThrownGrenadeKind::Smoke
-        } else {
-            return false;
-        };
-        if let Some(origin) = origin {
-            out.push(ThrownGrenade {
-                index: idx,
-                kind,
-                origin,
-            });
-        }
-        false
-    });
+    for_each_world_entity(
+        api,
+        visibility::MAX_GRENADE_ENTITY_INDEX,
+        visibility::GRENADE_MSG_DELTA,
+        |idx, name, origin| {
+            let kind = if ends_with_ascii_ci(name, "w_hegrenade.mdl") {
+                ThrownGrenadeKind::He
+            } else if ends_with_ascii_ci(name, "w_flashbang.mdl") {
+                ThrownGrenadeKind::Flash
+            } else if ends_with_ascii_ci(name, "w_smokegrenade.mdl") {
+                ThrownGrenadeKind::Smoke
+            } else {
+                return false;
+            };
+            if let Some(origin) = origin {
+                out.push(ThrownGrenade {
+                    index: idx,
+                    kind,
+                    origin,
+                });
+            }
+            false
+        },
+    );
     out
 }
 
@@ -757,15 +775,15 @@ pub fn interpolate_position_history(ent: *const u8, target_time: f32) -> Option<
     if ent.is_null() {
         return None;
     }
-    let imod = unsafe { read_i32(ent, off::CURRENT_POSITION) };
-    let ph_base = unsafe { ent.add(off::PH) };
+    let imod = unsafe { read_i32(ent, cl_entity::CURRENT_POSITION) };
+    let ph_base = unsafe { ent.add(cl_entity::PH) };
     let ph_stride = crate::core::offsets::position_history::SIZE;
     let anim_off = crate::core::offsets::position_history::ANIMTIME;
     let orig_off = crate::core::offsets::position_history::ORIGIN;
 
-    for i in 1..(off::HISTORY_MAX - 1) {
-        let idx1 = ((imod - i as i32) as usize) & off::HISTORY_MASK;
-        let idx2 = ((imod - i as i32 + 1) as usize) & off::HISTORY_MASK;
+    for i in 1..(cl_entity::HISTORY_MAX - 1) {
+        let idx1 = ((imod - i as i32) as usize) & cl_entity::HISTORY_MASK;
+        let idx2 = ((imod - i as i32 + 1) as usize) & cl_entity::HISTORY_MASK;
         let p1 = unsafe { ph_base.add(idx1 * ph_stride) };
         let p2 = unsafe { ph_base.add(idx2 * ph_stride) };
         let t1 = unsafe { p1.add(anim_off).cast::<f32>().read_unaligned() };
@@ -777,7 +795,7 @@ pub fn interpolate_position_history(ent: *const u8, target_time: f32) -> Option<
             let o1 = unsafe { read_vec3(p1, orig_off) };
             let o2 = unsafe { read_vec3(p2, orig_off) };
             let delta = o2.sub(o1);
-            if delta.dot(delta) > 4096.0 {
+            if delta.dot(delta) > visibility::TELEPORT_DIST_SQ {
                 return None;
             }
             let span = t2 - t1;

@@ -4,22 +4,25 @@
 use std::cell::Cell;
 
 use crate::config::Config;
+use crate::core::constants::rage;
 use crate::core::silent_angles::{AnglePriority, SilentAngles};
 use crate::features::aimbot::{angles_to_point, forward_from_angles, wrap_angle};
-use crate::features::autopistol::is_pistol;
-use crate::features::autowall;
-use crate::features::nospread::{compensate_spread, estimate_weapon_spread};
-use crate::features::targeting::{HitboxMask, TargetBox, collect_target_boxes};
-use crate::sdk::studio::transform_point;
+use crate::features::auto_pistol::is_pistol;
+use crate::features::auto_wall;
+use crate::features::no_spread::{compensate_spread, estimate_weapon_spread};
+use crate::features::targeting::{
+    HitboxMask, TargetBox, collect_target_boxes, segment_hits_sphere,
+};
 use crate::sdk::cl_entity::{collect_players, local_player_eye};
+use crate::sdk::effects::{self, SmokeCloud};
 use crate::sdk::engine::EngineApi;
 use crate::sdk::event_api::EventApi;
-use crate::sdk::usercmd::UserCmd;
-use crate::sdk::vec::Vec3;
+use crate::sdk::screenfade;
+use crate::sdk::studio::transform_point;
+use crate::sdk::user_cmd::UserCmd;
+use crate::sdk::vector::Vec3;
 use crate::sdk::weapons::WeaponSlot;
-use crate::sdk::{buttons, consts};
-
-const HITCHANCE_SAMPLES: usize = 64;
+use crate::sdk::{buttons, constants};
 
 thread_local! {
     static SCOPE_COOLDOWN_TICKS: Cell<u8> = const { Cell::new(0) };
@@ -32,7 +35,8 @@ pub fn generate_multipoints(tb: TargetBox, enabled: bool, point_scale_pct: f32) 
     if !enabled {
         return vec![tb.center];
     }
-    let scale = (point_scale_pct.clamp(10.0, 95.0) * 0.01) * 0.5;
+    let scale =
+        (point_scale_pct.clamp(rage::MULTIPOINT_MIN_SCALE, rage::MULTIPOINT_MAX_SCALE) * 0.01) * 0.5;
     if let Some(m) = tb.bone {
         // Generate multipoints in bone-local space and transform by the exact bone matrix,
         // so every point stays inside the rotated server hitbox.
@@ -69,31 +73,51 @@ pub fn generate_multipoints(tb: TargetBox, enabled: bool, point_scale_pct: f32) 
     ]
 }
 
-/// Estimates hit probability (`0..=100%`) by casting 64 deterministic rays matching GoldSrc's
-/// triangular `SharedRandomFloat(-0.5, 0.5) + SharedRandomFloat(-0.5, 0.5)` spread distribution.
-pub fn compute_hitchance(eye: Vec3, tb: TargetBox, aim_angles: Vec3, spread: f32) -> f32 {
+/// Estimates hit probability (`0..=100%`) for one exact `TargetBox` (rotated OBB when bone data
+/// is present), sampling GoldSrc's `SharedRandomFloat(-0.5, 0.5)` triangular spread distribution.
+/// When `api` is available, the angle basis and random samples come from live engine C++ methods.
+pub fn compute_hitchance_with_api(
+    eye: Vec3,
+    tb: TargetBox,
+    aim_angles: Vec3,
+    spread: f32,
+    api: Option<EngineApi>,
+) -> f32 {
     if spread <= 1e-5 {
         return 100.0;
     }
-    let fwd = forward_from_angles(aim_angles);
-    let yaw = aim_angles.y.to_radians();
-    let pitch = aim_angles.x.to_radians();
-    let right = Vec3::new(yaw.sin(), -yaw.cos(), 0.0);
-    let up = Vec3::new(
-        pitch.sin() * yaw.cos(),
-        pitch.sin() * yaw.sin(),
-        pitch.cos(),
-    );
+    let (fwd, right, up) = match api {
+        Some(a) => a.angle_vectors(aim_angles),
+        None => {
+            let yaw = aim_angles.y.to_radians();
+            let pitch = aim_angles.x.to_radians();
+            (
+                forward_from_angles(aim_angles),
+                Vec3::new(yaw.sin(), -yaw.cos(), 0.0),
+                Vec3::new(
+                    pitch.sin() * yaw.cos(),
+                    pitch.sin() * yaw.sin(),
+                    pitch.cos(),
+                ),
+            )
+        }
+    };
 
     let mut hits = 0usize;
-    const GOLDEN_ANGLE: f32 = 2.399_963_2;
-    for i in 0..HITCHANCE_SAMPLES {
-        // Triangular radial distribution (sum of two uniform [-0.5, 0.5] variables has E[r] ~= 0.38*spread).
-        let u = (i as f32 + 0.5) / HITCHANCE_SAMPLES as f32;
-        let r = (1.0 - (1.0 - u).sqrt()) * spread;
-        let theta = i as f32 * GOLDEN_ANGLE;
-        let sx = r * theta.cos();
-        let sy = r * theta.sin();
+
+    for i in 0..rage::HITCHANCE_SAMPLES {
+        let (sx, sy) = match api {
+            Some(a) => (
+                (a.random_float(-0.5, 0.5) + a.random_float(-0.5, 0.5)) * spread,
+                (a.random_float(-0.5, 0.5) + a.random_float(-0.5, 0.5)) * spread,
+            ),
+            None => {
+                let u = (i as f32 + 0.5) / rage::HITCHANCE_SAMPLES as f32;
+                let r = (1.0 - (1.0 - u).sqrt()) * spread;
+                let theta = i as f32 * rage::GOLDEN_ANGLE;
+                (r * theta.cos(), r * theta.sin())
+            }
+        };
         let dir = fwd.add(right.scale(sx)).add(up.scale(sy));
         let Some(dir_n) = dir.normalized() else {
             continue;
@@ -102,31 +126,39 @@ pub fn compute_hitchance(eye: Vec3, tb: TargetBox, aim_angles: Vec3, spread: f32
             hits += 1;
         }
     }
-    (hits as f32 / HITCHANCE_SAMPLES as f32) * 100.0
+    (hits as f32 / rage::HITCHANCE_SAMPLES as f32) * 100.0
+}
+
+/// Deterministic hit-probability estimate used by unit tests without live engine state.
+pub fn compute_hitchance(eye: Vec3, tb: TargetBox, aim_angles: Vec3, spread: f32) -> f32 {
+    compute_hitchance_with_api(eye, tb, aim_angles, spread, None)
 }
 
 /// Full-magnitude counter-strafe against horizontal ground velocity so inaccuracy drops in 1–2 ticks.
 #[inline]
-pub fn apply_auto_stop(cmd: &mut UserCmd, flags: i32, velocity: Vec3) {
-    if (flags & consts::FL_ONGROUND) == 0 {
+pub fn apply_auto_stop(cmd: &mut UserCmd, flags: i32, velocity: Vec3, max_speed: f32) {
+    if (flags & constants::FL_ONGROUND) == 0 {
         return;
     }
+    let max_speed = if max_speed.is_finite() && max_speed > 0.0 {
+        max_speed
+    } else {
+        rage::DEFAULT_MAX_SPEED
+    };
     let speed_2d = velocity.length_2d();
-    if speed_2d <= 15.0 {
+    if speed_2d <= rage::STOP_EPSILON {
         cmd.forwardmove = 0.0;
         cmd.sidemove = 0.0;
         return;
     }
-    let inv = 450.0 / speed_2d;
+    let inv = max_speed / speed_2d;
     let brake_x = -velocity.x * inv;
     let brake_y = -velocity.y * inv;
     let yaw = cmd.viewangles.y.to_radians();
     let (sy, cy) = yaw.sin_cos();
-    cmd.forwardmove = (brake_x * cy + brake_y * sy).clamp(-450.0, 450.0);
-    cmd.sidemove = (brake_x * sy - brake_y * cy).clamp(-450.0, 450.0);
+    cmd.forwardmove = (brake_x * cy + brake_y * sy).clamp(-max_speed, max_speed);
+    cmd.sidemove = (brake_x * sy - brake_y * cy).clamp(-max_speed, max_speed);
 }
-
-const MAX_DORMANT_AIM_AGE_SECS: f32 = 0.75;
 
 #[allow(clippy::too_many_arguments)]
 fn scan_candidate_boxes(
@@ -143,9 +175,19 @@ fn scan_candidate_boxes(
     point_scale: f32,
     lerp_msec: Option<i16>,
     penalty: f32,
+    eff_spread: f32,
+    req_hc: f32,
+    api: Option<EngineApi>,
+    smoke_clouds: &[SmokeCloud],
     best: &mut Option<(f32, f32, Vec3, TargetBox, Option<i16>)>,
 ) {
     for &tb in boxes {
+        if smoke_clouds
+            .iter()
+            .any(|c| segment_hits_sphere(eye, tb.center, c.center, c.radius))
+        {
+            continue;
+        }
         if !mask.matches_group(tb.group) {
             continue;
         }
@@ -160,12 +202,18 @@ fn scan_candidate_boxes(
             if fov > max_fov {
                 continue;
             }
-            let dmg = autowall::simulate_damage(eye, pt, tb.group, ballistics, rage.auto_wall, ev);
+            let dmg = auto_wall::simulate_damage(eye, pt, tb.group, ballistics, rage.auto_wall, ev);
             if dmg < min_dmg && dmg < hp {
                 continue;
             }
-            let lethal_bonus = if dmg >= hp { 500.0 } else { 0.0 };
-            let score = lethal_bonus + dmg - fov * 0.15 - penalty;
+            let aim_angles = angles_to_point(eye, pt);
+            if req_hc > 0.0
+                && compute_hitchance_with_api(eye, tb, aim_angles, eff_spread, api) < req_hc
+            {
+                continue;
+            }
+            let lethal_bonus = if dmg >= hp { rage::LETHAL_BONUS } else { 0.0 };
+            let score = lethal_bonus + dmg - fov * rage::FOV_PENALTY_WEIGHT - penalty;
             if best.is_none_or(|(best_score, _, _, _, _)| score > best_score) {
                 *best = Some((score, dmg, pt, tb, lerp_msec));
             }
@@ -188,10 +236,14 @@ fn scan_best_target(
     ev: EventApi,
     backtrack_ms: Option<f32>,
     now: f32,
+    eff_spread: f32,
+    api: Option<EngineApi>,
+    smoke_clouds: &[SmokeCloud],
 ) -> Option<(f32, f32, Vec3, TargetBox, Option<i16>)> {
     let min_dmg = rage.effective_min_damage();
     let max_fov = rage.fov.effective_value();
     let point_scale = rage.point_scale.effective_value();
+    let req_hc = rage.hitchance.effective_value();
     let mut best: Option<(f32, f32, Vec3, TargetBox, Option<i16>)> = None;
 
     for player in players {
@@ -199,14 +251,16 @@ fn scan_best_target(
             continue;
         }
         if player.dormant
-            && !(rage.dormant_aim && rage.auto_wall && player.dormant_age <= MAX_DORMANT_AIM_AGE_SECS)
+            && !(rage.dormant_aim
+                && rage.auto_wall
+                && player.dormant_age <= rage::MAX_DORMANT_AIM_AGE_SECS)
         {
             continue;
         }
         let hp = if player.health > 0 {
             player.health as f32
         } else {
-            100.0
+            rage::DEFAULT_TARGET_HP
         };
         let live_boxes = collect_target_boxes(player, mask);
         scan_candidate_boxes(
@@ -223,6 +277,10 @@ fn scan_best_target(
             point_scale,
             None,
             0.0,
+            eff_spread,
+            req_hc,
+            api,
+            smoke_clouds,
             &mut best,
         );
         if let Some(max_ms) = backtrack_ms
@@ -245,6 +303,10 @@ fn scan_best_target(
                     point_scale,
                     Some(lerp),
                     1.0,
+                    eff_spread,
+                    req_hc,
+                    api,
+                    smoke_clouds,
                     &mut best,
                 );
             }
@@ -264,7 +326,7 @@ fn handle_auto_scope(
             let cd = c.get();
             if cd == 0 {
                 cmd.buttons |= buttons::IN_ATTACK2;
-                c.set(12);
+                c.set(rage::SCOPE_COOLDOWN_TICKS);
             } else {
                 c.set(cd - 1);
             }
@@ -283,10 +345,11 @@ fn handle_auto_stop(
     velocity: Vec3,
     speed_2d: f32,
     stop_limit: f32,
+    max_speed: f32,
 ) -> bool {
-    let on_ground = (flags & consts::FL_ONGROUND) != 0;
-    if rage.auto_stop && on_ground && speed_2d > 15.0 {
-        apply_auto_stop(cmd, flags, velocity);
+    let on_ground = (flags & constants::FL_ONGROUND) != 0;
+    if rage.auto_stop && on_ground && speed_2d > rage::STOP_EPSILON {
+        apply_auto_stop(cmd, flags, velocity, max_speed);
         // Wait 1–2 ticks for full-power counter-strafe braking before firing.
         if speed_2d > stop_limit {
             cmd.buttons &= !buttons::IN_ATTACK;
@@ -317,22 +380,22 @@ fn fire_at_target(
     lerp_msec: Option<i16>,
 ) -> bool {
     let mut aim_angles = angles_to_point(eye, target_pt);
-    let scale = crate::features::rcs::GOLDSRC_PUNCH_SCALE;
-    aim_angles.x = (aim_angles.x - punch.x * scale).clamp(-89.0, 89.0);
+    let scale = crate::features::recoil_control::GOLDSRC_PUNCH_SCALE;
+    aim_angles.x = (aim_angles.x - punch.x * scale).clamp(rage::MIN_AIM_PITCH, rage::MAX_AIM_PITCH);
     aim_angles.y = wrap_angle(aim_angles.y - punch.y * scale);
 
     let eff_spread = estimate_weapon_spread(
         slot,
         flags,
         speed_2d,
-        crate::features::nospread::current_shots_fired(),
+        crate::features::no_spread::current_shots_fired(),
         is_scoped,
     );
-    let on_ground = (flags & consts::FL_ONGROUND) != 0;
+    let on_ground = (flags & constants::FL_ONGROUND) != 0;
     let req_hc = rage.hitchance.effective_value();
     let fully_stabilized = on_ground && speed_2d <= stop_limit && (!slot.is_sniper() || is_scoped);
     if req_hc > 0.0 && !(cfg.combat.no_spread.value && fully_stabilized) {
-        let hc = compute_hitchance(eye, target_box, aim_angles, eff_spread);
+        let hc = compute_hitchance_with_api(eye, target_box, aim_angles, eff_spread, Some(api));
         if hc < req_hc {
             cmd.buttons &= !buttons::IN_ATTACK;
             return false;
@@ -408,6 +471,15 @@ pub fn run(
     let Some(api) = EngineApi::from_addr(engfuncs_addr) else {
         return false;
     };
+    if rage.flash_check && screenfade::flash_percentage(api) > screenfade::FLASH_CHECK_PERCENT {
+        return false;
+    }
+    let smoke_clouds = if rage.smoke_check {
+        let _ = effects::install(api);
+        effects::smoke_clouds(api)
+    } else {
+        Vec::new()
+    };
     if api.max_clients() <= 0 {
         return false;
     }
@@ -447,6 +519,14 @@ pub fn run(
         .backtrack
         .value
         .then(|| cfg.combat.backtrack_ms.effective_value());
+    let is_scoped = crate::hooks::post_run_cmd::is_local_scoped(hud_fov_addr);
+    let eff_spread = estimate_weapon_spread(
+        slot,
+        flags,
+        velocity.length_2d(),
+        crate::features::no_spread::current_shots_fired(),
+        is_scoped,
+    );
     let Some((_, _, target_pt, target_box, lerp_msec)) = scan_best_target(
         &players,
         rage,
@@ -457,19 +537,28 @@ pub fn run(
         ev,
         backtrack_ms,
         now,
+        eff_spread,
+        Some(api),
+        &smoke_clouds,
     ) else {
         SCOPE_COOLDOWN_TICKS.with(|c| c.set(0));
         return false;
     };
-
-    let is_scoped = crate::hooks::post_run_cmd::is_local_scoped(hud_fov_addr);
     if handle_auto_scope(cmd, rage, slot, is_scoped) {
         return false;
     }
 
     let speed_2d = velocity.length_2d();
-    let stop_limit = if slot == WeaponSlot::Awp { 12.0 } else { 45.0 };
-    if handle_auto_stop(cmd, rage, flags, velocity, speed_2d, stop_limit) {
+    let stop_limit = if slot == WeaponSlot::Awp {
+        rage::AWP_STOP_LIMIT
+    } else {
+        rage::DEFAULT_STOP_LIMIT
+    };
+    let max_speed = api
+        .cvar_value("sv_maxspeed")
+        .or_else(|| api.client_maxspeed())
+        .unwrap_or(rage::DEFAULT_MAX_SPEED);
+    if handle_auto_stop(cmd, rage, flags, velocity, speed_2d, stop_limit, max_speed) {
         return false;
     }
 

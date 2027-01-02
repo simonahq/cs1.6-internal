@@ -1,7 +1,7 @@
 use simona_cs16::features::ragebot::generate_multipoints;
 use simona_cs16::features::targeting::{TargetBox, ray_hits_aabb, ray_hits_obb};
 use simona_cs16::sdk::studio::Matrix3x4;
-use simona_cs16::sdk::vec::Vec3;
+use simona_cs16::sdk::vector::Vec3;
 
 fn identity_at(x: f32) -> Matrix3x4 {
     [

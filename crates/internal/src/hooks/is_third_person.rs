@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crate::core::offsets::Offsets;
 use crate::sdk::cl_entity::is_local_player_spectating;
 use crate::sdk::engine::EngineApi;
-use crate::sdk::pmove;
+use crate::sdk::player_move;
 use crate::system::memory::InlineDetour;
 
 type ClIsThirdPersonFn = unsafe extern "C" fn() -> c_int;
@@ -22,7 +22,7 @@ unsafe extern "C" fn hooked_cl_is_third_person() -> c_int {
         let cfg = crate::core::runtime::config_snapshot();
         if cfg.visuals.thirdperson.value {
             let alive = unsafe {
-                pmove::read_state_from_ptr_var(PMOVE_PTR_ADDR.load(Ordering::Acquire))
+                player_move::read_state_from_ptr_var(PMOVE_PTR_ADDR.load(Ordering::Acquire))
             }
             .is_none_or(|s| !s.dead && !s.spectator);
             let spec = EngineApi::from_addr(ENG_FUNCS_ADDR.load(Ordering::Acquire))

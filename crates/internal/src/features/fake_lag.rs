@@ -1,12 +1,12 @@
-//! Fake Lag packet-choking controller (`Maximum`, `Dynamic`, `Jitter`) backed by `hooks::netchan`.
+//! Fake Lag packet-choking controller (`Maximum`, `Dynamic`, `Jitter`) backed by `hooks::netchan_can_packet`.
 
 use std::cell::Cell;
 use std::sync::{Mutex, OnceLock};
 
 use crate::config::Config;
 use crate::sdk::buttons;
-use crate::sdk::usercmd::UserCmd;
-use crate::sdk::vec::Vec3;
+use crate::sdk::user_cmd::UserCmd;
+use crate::sdk::vector::Vec3;
 
 thread_local! {
     static CHOKED_TICKS: Cell<u32> = const { Cell::new(0) };
@@ -79,7 +79,6 @@ pub fn decide_choke(
                 false
             }
         }
-        // 2 = Jitter: alternate choke/send.
         _ => {
             *jitter = !*jitter;
             if *jitter {
@@ -93,7 +92,7 @@ pub fn decide_choke(
     }
 }
 
-/// Updates `hooks::netchan::set_choke` and records the last sent server-side player origin
+/// Updates `hooks::netchan_can_packet::set_choke` and records the last sent server-side player origin
 /// for Fake Lag Chams.
 pub fn run(
     cfg: &Config,
@@ -134,7 +133,7 @@ pub fn run(
             sent.valid = cfg.combat.fakelag.value;
         }
     }
-    crate::hooks::netchan::set_choke(choke);
+    crate::hooks::netchan_can_packet::set_choke(choke);
 }
 
 /// Returns the local player's last server-sent world origin while Fake Lag is active.
@@ -145,5 +144,8 @@ pub fn last_sent_origin() -> Option<Vec3> {
 
 /// Returns `true` while Fake Lag is actively choking the current packet.
 pub fn is_choking() -> bool {
-    last_sent().lock().map(|g| g.valid && g.choking).unwrap_or(false)
+    last_sent()
+        .lock()
+        .map(|g| g.valid && g.choking)
+        .unwrap_or(false)
 }

@@ -4,54 +4,35 @@
 use std::cell::Cell;
 
 use crate::config::Config;
+use crate::core::constants::nospread;
 use crate::features::aimbot::wrap_angle;
-use crate::sdk::usercmd::UserCmd;
-use crate::sdk::vec::Vec3;
+use crate::sdk::user_cmd::UserCmd;
+use crate::sdk::vector::Vec3;
 use crate::sdk::weapons::WeaponSlot;
-use crate::sdk::{buttons, consts};
+use crate::sdk::{buttons, constants};
 
 thread_local! {
     static SHOTS_FIRED: Cell<f32> = const { Cell::new(0.0) };
 }
 
-const SEED_TABLE: [u32; 256] = [
-    28985, 27138, 26457, 9451, 17764, 10909, 28790, 8716, 6361, 4853, 17798, 21977, 19643, 20662,
-    10834, 20103, 27067, 28634, 18623, 25849, 8576, 26234, 23887, 18228, 32587, 4836, 3306, 1811,
-    3035, 24559, 18399, 315, 26766, 907, 24102, 12370, 9674, 2972, 10472, 16492, 22683, 11529,
-    27968, 30406, 13213, 2319, 23620, 16823, 10013, 23772, 21567, 1251, 19579, 20313, 18241,
-    30130, 8402, 20807, 27354, 7169, 21211, 17293, 5410, 19223, 10255, 22480, 27388, 9946, 15628,
-    24389, 17308, 2370, 9530, 31683, 25927, 23567, 11694, 26397, 32602, 15031, 18255, 17582, 1422,
-    28835, 23607, 12597, 20602, 10138, 5212, 1252, 10074, 23166, 19823, 31667, 5902, 24630, 18948,
-    14330, 14950, 8939, 23540, 21311, 22428, 22391, 3583, 29004, 30498, 18714, 4278, 2437, 22430,
-    3439, 28313, 23161, 25396, 13471, 19324, 15287, 2563, 18901, 13103, 16867, 9714, 14322, 15197,
-    26889, 19372, 26241, 31925, 14640, 11497, 8941, 10056, 6451, 28656, 10737, 13874, 17356, 8281,
-    25937, 1661, 4850, 7448, 12744, 21826, 5477, 10167, 16705, 26897, 8839, 30947, 27978, 27283,
-    24685, 32298, 3525, 12398, 28726, 9475, 10208, 617, 13467, 22287, 2376, 6097, 26312, 2974,
-    9114, 21787, 28010, 4725, 15387, 3274, 10762, 31695, 17320, 18324, 12441, 16801, 27376, 22464,
-    7500, 5666, 18144, 15314, 31914, 31627, 6495, 5226, 31203, 2331, 4668, 12650, 18275, 351,
-    7268, 31319, 30119, 7600, 2905, 13826, 11343, 13053, 15583, 30055, 31093, 5067, 761, 9685,
-    11070, 21369, 27155, 3663, 26542, 20169, 12161, 15411, 30401, 7580, 31784, 8985, 29367, 20989,
-    14203, 29694, 21167, 10337, 1706, 28578, 887, 3373, 19477, 14382, 675, 7033, 15111, 26138,
-    12252, 30996, 21409, 25678, 18555, 13256, 23316, 22407, 16727, 991, 9236, 5373, 29402, 6117,
-    15241, 27715, 19291, 19888, 19847,
-];
-
 #[inline]
 fn u_random(seed: &mut u32) -> u32 {
-    *seed = seed.wrapping_mul(69069);
-    *seed = seed.wrapping_add(SEED_TABLE[(*seed & 0xFF) as usize] + 1);
-    *seed & 0x0FFF_FFFF
+    *seed = seed.wrapping_mul(nospread::LCG_MULTIPLIER);
+    *seed = seed.wrapping_add(nospread::SEED_TABLE[(*seed & nospread::SEED_BYTE_MASK) as usize] + 1);
+    *seed & nospread::SEED_MASK
 }
 
 /// Exact GoldSrc `UTIL_SharedRandomFloat`.
 pub fn shared_random_float(seed: u32, low: f32, high: f32) -> f32 {
     let range = high - low;
-    let init = seed.wrapping_add(low.to_bits()).wrapping_add(high.to_bits());
-    let mut state = SEED_TABLE[(init & 0xFF) as usize];
+    let init = seed
+        .wrapping_add(low.to_bits())
+        .wrapping_add(high.to_bits());
+    let mut state = nospread::SEED_TABLE[(init & nospread::SEED_BYTE_MASK) as usize];
     let _ = u_random(&mut state);
     let _ = u_random(&mut state);
     if range != 0.0 {
-        let r = (u_random(&mut state) & 0xFFFF) as f32 / 65536.0;
+        let r = (u_random(&mut state) & nospread::RANDOM_MASK) as f32 / nospread::RANDOM_DIVISOR;
         low + r * range
     } else {
         low
@@ -66,8 +47,8 @@ pub fn estimate_weapon_spread(
     shots_fired: f32,
     scoped: bool,
 ) -> f32 {
-    let on_ground = (flags & consts::FL_ONGROUND) != 0;
-    let ducking = (flags & consts::FL_DUCKING) != 0;
+    let on_ground = (flags & constants::FL_ONGROUND) != 0;
+    let ducking = (flags & constants::FL_DUCKING) != 0;
     let s3 = shots_fired * shots_fired * shots_fired;
     match slot {
         WeaponSlot::Ak47 => {
@@ -112,7 +93,11 @@ pub fn estimate_weapon_spread(
                 0.13 * (1.0 - acc)
             }
         }
-        WeaponSlot::Usp | WeaponSlot::Glock | WeaponSlot::P228 | WeaponSlot::FiveSeven | WeaponSlot::Elite => {
+        WeaponSlot::Usp
+        | WeaponSlot::Glock
+        | WeaponSlot::P228
+        | WeaponSlot::FiveSeven
+        | WeaponSlot::Elite => {
             let acc = (0.9 - shots_fired * 0.08).clamp(0.6, 0.92);
             if !on_ground {
                 1.2 * (1.0 - acc)
@@ -124,7 +109,11 @@ pub fn estimate_weapon_spread(
                 0.10 * (1.0 - acc)
             }
         }
-        WeaponSlot::Mp5 | WeaponSlot::P90 | WeaponSlot::Ump45 | WeaponSlot::Mac10 | WeaponSlot::Tmp => {
+        WeaponSlot::Mp5
+        | WeaponSlot::P90
+        | WeaponSlot::Ump45
+        | WeaponSlot::Mac10
+        | WeaponSlot::Tmp => {
             let acc = (s3 / 220.0 + 0.45).min(0.75);
             if on_ground { 0.04 * acc } else { 0.25 * acc }
         }
@@ -168,7 +157,11 @@ pub fn estimate_weapon_spread(
         }
         WeaponSlot::M249 => {
             let acc = (s3 / 175.0 + 0.40).min(0.9);
-            if !on_ground { 0.50 * acc + 0.045 } else { 0.03 * acc }
+            if !on_ground {
+                0.50 * acc + 0.045
+            } else {
+                0.03 * acc
+            }
         }
         WeaponSlot::Global | WeaponSlot::M3 | WeaponSlot::Xm1014 => 0.0,
     }
@@ -206,7 +199,7 @@ pub fn compensate_spread(seed: u32, spread: f32, in_angles: Vec3) -> Vec3 {
         * spread;
 
     let mut out = in_angles;
-    for _ in 0..5 {
+    for _ in 0..nospread::FIXED_POINT_ITERS {
         let (fwd, right, up) = angle_vectors_basis(out);
         let actual_dir = fwd.add(right.scale(sx)).add(up.scale(sy));
         let actual_angles = vector_to_angles(actual_dir);

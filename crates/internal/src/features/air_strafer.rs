@@ -1,11 +1,10 @@
 use std::cell::Cell;
 
 use crate::config::Config;
+use crate::core::constants::movement;
 use crate::features::aimbot::wrap_angle;
-use crate::sdk::vec::Vec3;
-use crate::sdk::{buttons, consts, usercmd::UserCmd};
-
-const MOVETYPE_WALK: i32 = 3;
+use crate::sdk::vector::Vec3;
+use crate::sdk::{buttons, constants, user_cmd::UserCmd};
 
 thread_local! {
     static PREV_YAW: Cell<Option<f32>> = const { Cell::new(None) };
@@ -43,7 +42,8 @@ pub fn compute_strafe(
         let vel_yaw = velocity.y.atan2(velocity.x).to_degrees();
         let delta = wrap_angle(wish_yaw - vel_yaw);
 
-        let accelspeed = air_accel * wish_speed * frametime.clamp(0.0005, 0.05);
+        let accelspeed =
+            air_accel * wish_speed * frametime.clamp(movement::AIR_FRAME_MIN, movement::YAW_DELTA_EPS_DEG);
         let optimal_angle = if speed_2d > 30.0 {
             ((30.0 - accelspeed).max(0.0) / speed_2d)
                 .clamp(0.0, 1.0)
@@ -52,11 +52,11 @@ pub fn compute_strafe(
         } else {
             90.0
         };
-        let turn_angle = optimal_angle + (delta.abs() - 90.0).clamp(0.0, 35.0);
+        let turn_angle = optimal_angle + (delta.abs() - 90.0).clamp(0.0, movement::REVERSAL_BONUS_DEG);
 
-        if delta.abs() > 0.1 {
+        if delta.abs() > movement::YAW_EPS_DEG {
             wrap_angle(vel_yaw + delta.signum() * turn_angle)
-        } else if yaw_delta.abs() > 0.05 {
+        } else if yaw_delta.abs() > movement::YAW_DELTA_EPS_DEG {
             wrap_angle(vel_yaw + yaw_delta.signum() * optimal_angle)
         } else {
             let dir = ZIGZAG_DIR.with(|c| {
@@ -75,7 +75,7 @@ pub fn compute_strafe(
     cmd.sidemove = -s * move_mag;
 }
 
-/// Runs Omnidirectional Air Strafer while airborne in `MOVETYPE_WALK`.
+/// Runs Omnidirectional Air Strafer while airborne in `movement::MOVETYPE_WALK`.
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub fn run(
@@ -92,8 +92,8 @@ pub fn run(
     let prev = PREV_YAW.with(|c| c.replace(Some(cur_yaw)));
 
     if !cfg.movement.airstrafer.value
-        || (flags & consts::FL_ONGROUND) != 0
-        || (movetype != 0 && movetype != MOVETYPE_WALK)
+        || (flags & constants::FL_ONGROUND) != 0
+        || (movetype != 0 && movetype != movement::MOVETYPE_WALK)
     {
         return;
     }

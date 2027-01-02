@@ -5,18 +5,16 @@ use imgui::Ui;
 use crate::config::Config;
 use crate::config::config::WeaponAimProfile;
 use crate::core::silent_angles::{AnglePriority, SilentAngles};
-use crate::features::targeting::{
-    HitboxMask, TargetChecks, collect_target_boxes, is_point_clear,
-};
 pub use crate::features::targeting::segment_hits_sphere;
+use crate::features::targeting::{HitboxMask, TargetChecks, collect_target_boxes, is_point_clear};
 use crate::sdk::buttons;
 use crate::sdk::cl_entity::{collect_players, local_viewmodel_name};
 use crate::sdk::effects;
 use crate::sdk::engine::EngineApi;
 use crate::sdk::event_api::EventApi;
 use crate::sdk::screenfade;
-use crate::sdk::usercmd::UserCmd;
-use crate::sdk::vec::Vec3;
+use crate::sdk::user_cmd::UserCmd;
+use crate::sdk::vector::Vec3;
 use crate::sdk::weapons::WeaponSlot;
 
 pub fn forward_from_angles(angles: Vec3) -> Vec3 {
@@ -69,7 +67,6 @@ pub fn run(
     backtrack_ms: Option<f32>,
     engfuncs_addr: usize,
     extra_info_addr: usize,
-    screenfade_addr: usize,
     studio_iface_addr: usize,
 ) -> bool {
     if !profile.enabled.value {
@@ -93,12 +90,12 @@ pub fn run(
         flash: profile.flash_check,
         team: profile.team_check,
     };
-    if checks.flash && screenfade::is_local_player_flashed(screenfade_addr) {
-        return false;
-    }
     let Some(api) = EngineApi::from_addr(engfuncs_addr) else {
         return false;
     };
+    if checks.flash && screenfade::flash_percentage(api) > screenfade::FLASH_CHECK_PERCENT {
+        return false;
+    }
     let _ = effects::install(api);
 
     if eye.length_3d() <= 1.0 {
@@ -108,7 +105,7 @@ pub fn run(
 
     let players = collect_players(api, extra_info_addr, studio_iface_addr);
     let smoke_clouds = if checks.smoke {
-        effects::smoke_cloud_centers(api)
+        effects::smoke_clouds(api)
     } else {
         Vec::new()
     };
@@ -174,7 +171,7 @@ pub fn run(
     }
     let mut target_angles = angles_to_point(eye, target);
     if profile.rcs.enabled.value {
-        let scale = crate::features::rcs::GOLDSRC_PUNCH_SCALE;
+        let scale = crate::features::recoil_control::GOLDSRC_PUNCH_SCALE;
         target_angles.x = (target_angles.x
             - punch.x * scale * (profile.rcs.pitch.effective_value() / 100.0))
             .clamp(-89.0, 89.0);
@@ -188,8 +185,11 @@ pub fn run(
         return false;
     }
 
-    let next_angles =
-        smooth_viewangles(current, target_angles, profile.speed.effective_value() / 100.0);
+    let next_angles = smooth_viewangles(
+        current,
+        target_angles,
+        profile.speed.effective_value() / 100.0,
+    );
     cmd.viewangles = next_angles;
     api.set_view_angles(next_angles);
     silent.sync_real_angles(next_angles);

@@ -4,7 +4,7 @@ use std::ffi::{c_int, c_void};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::core::offsets::Offsets;
-use crate::sdk::vec::Vec3;
+use crate::sdk::vector::Vec3;
 use crate::system::memory::InlineDetour;
 
 type SStartDynamicSoundFn = unsafe extern "C" fn(

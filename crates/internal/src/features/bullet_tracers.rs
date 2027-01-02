@@ -5,20 +5,18 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
 
 use crate::config::Config;
+use crate::core::constants::bullet_tracers;
 use crate::core::offsets::trace;
 use crate::features::aimbot::forward_from_angles;
-use crate::features::nospread::{estimate_weapon_spread, shared_random_float};
+use crate::features::no_spread::{estimate_weapon_spread, shared_random_float};
 use crate::sdk::buttons;
 use crate::sdk::cl_entity::local_player_eye;
 use crate::sdk::engine::EngineApi;
 use crate::sdk::event_api::EventApi;
-use crate::sdk::usercmd::UserCmd;
-use crate::sdk::vec::Vec3;
+use crate::sdk::user_cmd::UserCmd;
+use crate::sdk::vector::Vec3;
 use crate::sdk::weapons::WeaponSlot;
 use crate::system::gl;
-
-const MAX_BEAMS: usize = 32;
-const TRACE_DIST: f32 = 8192.0;
 
 #[derive(Clone, Copy)]
 struct BulletBeam {
@@ -50,7 +48,7 @@ static STATE: OnceLock<Mutex<BeamState>> = OnceLock::new();
 fn state() -> &'static Mutex<BeamState> {
     STATE.get_or_init(|| {
         Mutex::new(BeamState {
-            beams: VecDeque::with_capacity(MAX_BEAMS),
+            beams: VecDeque::with_capacity(bullet_tracers::MAX_BEAMS),
             prev_punch: Vec3::default(),
             last_shot_counter: 0,
             last_shot_time: -1.0,
@@ -121,7 +119,7 @@ pub fn on_create_move(
         slot,
         flags,
         speed_2d,
-        crate::features::nospread::current_shots_fired(),
+        crate::features::no_spread::current_shots_fired(),
         is_scoped,
     );
 
@@ -137,16 +135,13 @@ pub fn on_create_move(
         });
     }
 
-    // Fallback punchangle check applies only while attacking.
-    let punch_fired = attacking
-        && cur_pmag > prev_pmag + 0.35
-        && (now - st.last_shot_time) >= 0.065;
+    let punch_fired =
+        attacking && cur_pmag > prev_pmag + 0.35 && (now - st.last_shot_time) >= 0.065;
     if !(clip_fired || punch_fired) {
         return;
     }
     st.last_shot_time = now;
 
-    // Require a recent cached attack tick (<= 120 ms) or active attack tick.
     let (eye, shot_angles, cam_right, shot_seed, shot_spread) = match st.pending_shot.take() {
         Some(p) if now >= p.time && (now - p.time) <= 0.12 => {
             (p.eye, p.angles, p.cam_right, p.seed, p.spread)
@@ -179,14 +174,14 @@ pub fn on_create_move(
         .add(cam_right.scale(3.0))
         .add(up.scale(-2.5));
 
-    let far = eye.add(fwd.scale(TRACE_DIST));
-    ev.set_trace_hull(2);
+    let far = eye.add(fwd.scale(bullet_tracers::TRACE_DIST));
+    ev.set_trace_hull(trace::HULL_POINT);
     let end = ev
-        .player_trace(eye, far, trace::PM_GLASS_IGNORE, -1)
+        .player_trace(eye, far, trace::PM_GLASS_IGNORE, trace::NO_IGNORE_ENT)
         .map(|tr| tr.endpos)
         .unwrap_or(far);
 
-    if st.beams.len() >= MAX_BEAMS {
+    if st.beams.len() >= bullet_tracers::MAX_BEAMS {
         st.beams.pop_front();
     }
     st.beams.push_back(BulletBeam {
@@ -233,7 +228,11 @@ pub fn render_3d(cfg: &Config, engfuncs: usize) {
         return;
     };
     let now = api.client_time().unwrap_or(0.0);
-    let lifetime = cfg.visuals.bullet_tracer_lifetime.effective_value().max(0.1);
+    let lifetime = cfg
+        .visuals
+        .bullet_tracer_lifetime
+        .effective_value()
+        .max(0.1);
 
     let Ok(mut st) = state().lock() else {
         return;
@@ -272,7 +271,13 @@ pub fn render_3d(cfg: &Config, engfuncs: usize) {
         let slen = side.length_3d().max(1e-4);
         side = side.scale(1.0 / slen);
 
-        draw_soft_beam(beam.start, beam.end, side, 3.2, [col[0], col[1], col[2], a * 0.45]);
+        draw_soft_beam(
+            beam.start,
+            beam.end,
+            side,
+            3.2,
+            [col[0], col[1], col[2], a * 0.45],
+        );
         draw_soft_beam(
             beam.start,
             beam.end,

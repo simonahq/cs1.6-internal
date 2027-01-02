@@ -70,9 +70,13 @@ fn outlined_rect(
     color: [f32; 4],
     outline: [f32; 4],
 ) {
-    dl.add_rect([min[0] - 0.8, min[1] - 0.8], [max[0] + 0.8, max[1] + 0.8], outline)
-        .filled(true)
-        .build();
+    dl.add_rect(
+        [min[0] - 0.8, min[1] - 0.8],
+        [max[0] + 0.8, max[1] + 0.8],
+        outline,
+    )
+    .filled(true)
+    .build();
     dl.add_rect(min, max, color).filled(true).build();
 }
 
@@ -89,40 +93,163 @@ pub fn draw_esp_icon(
     let [w, _] = icon_size(kind, h);
     match kind {
         EspIconKind::Sniper => {
-            // Long barrel, receiver, scope, and buttstock.
-            outlined_rect(dl, [x + w * 0.02, y + h * 0.32], [x + w * 0.24, y + h * 0.62], color, outline);
-            outlined_rect(dl, [x + w * 0.24, y + h * 0.34], [x + w * 0.62, y + h * 0.56], color, outline);
-            outlined_rect(dl, [x + w * 0.62, y + h * 0.38], [x + w * 0.98, y + h * 0.48], color, outline);
-            outlined_rect(dl, [x + w * 0.30, y + h * 0.14], [x + w * 0.56, y + h * 0.28], color, outline);
-            outlined_rect(dl, [x + w * 0.34, y + h * 0.56], [x + w * 0.42, y + h * 0.88], color, outline);
+            outlined_rect(
+                dl,
+                [x + w * 0.02, y + h * 0.32],
+                [x + w * 0.24, y + h * 0.62],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.24, y + h * 0.34],
+                [x + w * 0.62, y + h * 0.56],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.62, y + h * 0.38],
+                [x + w * 0.98, y + h * 0.48],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.30, y + h * 0.14],
+                [x + w * 0.56, y + h * 0.28],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.34, y + h * 0.56],
+                [x + w * 0.42, y + h * 0.88],
+                color,
+                outline,
+            );
         }
         EspIconKind::Rifle => {
-            // Stock, receiver, barrel, curved mag hint, grip.
-            outlined_rect(dl, [x + w * 0.02, y + h * 0.30], [x + w * 0.22, y + h * 0.64], color, outline);
-            outlined_rect(dl, [x + w * 0.22, y + h * 0.30], [x + w * 0.66, y + h * 0.56], color, outline);
-            outlined_rect(dl, [x + w * 0.66, y + h * 0.34], [x + w * 0.96, y + h * 0.46], color, outline);
-            outlined_rect(dl, [x + w * 0.30, y + h * 0.56], [x + w * 0.38, y + h * 0.86], color, outline);
-            outlined_rect(dl, [x + w * 0.48, y + h * 0.56], [x + w * 0.58, y + h * 0.92], color, outline);
+            outlined_rect(
+                dl,
+                [x + w * 0.02, y + h * 0.30],
+                [x + w * 0.22, y + h * 0.64],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.22, y + h * 0.30],
+                [x + w * 0.66, y + h * 0.56],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.66, y + h * 0.34],
+                [x + w * 0.96, y + h * 0.46],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.30, y + h * 0.56],
+                [x + w * 0.38, y + h * 0.86],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.48, y + h * 0.56],
+                [x + w * 0.58, y + h * 0.92],
+                color,
+                outline,
+            );
         }
         EspIconKind::Shotgun => {
-            outlined_rect(dl, [x + w * 0.02, y + h * 0.38], [x + w * 0.24, y + h * 0.68], color, outline);
-            outlined_rect(dl, [x + w * 0.24, y + h * 0.32], [x + w * 0.96, y + h * 0.52], color, outline);
-            outlined_rect(dl, [x + w * 0.46, y + h * 0.52], [x + w * 0.72, y + h * 0.66], color, outline);
+            outlined_rect(
+                dl,
+                [x + w * 0.02, y + h * 0.38],
+                [x + w * 0.24, y + h * 0.68],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.24, y + h * 0.32],
+                [x + w * 0.96, y + h * 0.52],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.46, y + h * 0.52],
+                [x + w * 0.72, y + h * 0.66],
+                color,
+                outline,
+            );
         }
         EspIconKind::Smg => {
-            outlined_rect(dl, [x + w * 0.06, y + h * 0.32], [x + w * 0.24, y + h * 0.54], color, outline);
-            outlined_rect(dl, [x + w * 0.24, y + h * 0.26], [x + w * 0.78, y + h * 0.54], color, outline);
-            outlined_rect(dl, [x + w * 0.78, y + h * 0.32], [x + w * 0.96, y + h * 0.44], color, outline);
-            outlined_rect(dl, [x + w * 0.32, y + h * 0.54], [x + w * 0.42, y + h * 0.88], color, outline);
-            outlined_rect(dl, [x + w * 0.56, y + h * 0.54], [x + w * 0.66, y + h * 0.92], color, outline);
+            outlined_rect(
+                dl,
+                [x + w * 0.06, y + h * 0.32],
+                [x + w * 0.24, y + h * 0.54],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.24, y + h * 0.26],
+                [x + w * 0.78, y + h * 0.54],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.78, y + h * 0.32],
+                [x + w * 0.96, y + h * 0.44],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.32, y + h * 0.54],
+                [x + w * 0.42, y + h * 0.88],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.56, y + h * 0.54],
+                [x + w * 0.66, y + h * 0.92],
+                color,
+                outline,
+            );
         }
         EspIconKind::Pistol => {
-            outlined_rect(dl, [x + w * 0.10, y + h * 0.22], [x + w * 0.92, y + h * 0.50], color, outline);
-            outlined_rect(dl, [x + w * 0.14, y + h * 0.50], [x + w * 0.40, y + h * 0.92], color, outline);
+            outlined_rect(
+                dl,
+                [x + w * 0.10, y + h * 0.22],
+                [x + w * 0.92, y + h * 0.50],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + w * 0.14, y + h * 0.50],
+                [x + w * 0.40, y + h * 0.92],
+                color,
+                outline,
+            );
         }
         EspIconKind::Knife => {
-            // Handle + tapered blade.
-            outlined_rect(dl, [x + w * 0.04, y + h * 0.40], [x + w * 0.36, y + h * 0.66], color, outline);
+            outlined_rect(
+                dl,
+                [x + w * 0.04, y + h * 0.40],
+                [x + w * 0.36, y + h * 0.66],
+                color,
+                outline,
+            );
             let p0 = [x + w * 0.36, y + h * 0.32];
             let p1 = [x + w * 0.96, y + h * 0.48];
             let p2 = [x + w * 0.36, y + h * 0.66];
@@ -133,28 +260,54 @@ pub fn draw_esp_icon(
             let cx = x + w * 0.5;
             let cy = y + h * 0.58;
             let r = (w * 0.44).min(h * 0.38);
-            outlined_rect(dl, [cx - r * 0.55, y + h * 0.08], [cx + r * 0.55, y + h * 0.28], color, outline);
-            dl.add_circle([cx, cy], r + 0.8, outline).filled(true).build();
+            outlined_rect(
+                dl,
+                [cx - r * 0.55, y + h * 0.08],
+                [cx + r * 0.55, y + h * 0.28],
+                color,
+                outline,
+            );
+            dl.add_circle([cx, cy], r + 0.8, outline)
+                .filled(true)
+                .build();
             dl.add_circle([cx, cy], r, color).filled(true).build();
         }
         EspIconKind::Bomb => {
-            // C4 package with keypad dot.
-            outlined_rect(dl, [x + w * 0.08, y + h * 0.14], [x + w * 0.92, y + h * 0.86], color, outline);
+            outlined_rect(
+                dl,
+                [x + w * 0.08, y + h * 0.14],
+                [x + w * 0.92, y + h * 0.86],
+                color,
+                outline,
+            );
             dl.add_circle([x + w * 0.68, y + h * 0.38], (h * 0.14).max(1.4), outline)
                 .filled(true)
                 .build();
         }
         EspIconKind::DefuseKit => {
-            // Stylized pliers / cross emblem.
             let t = (h * 0.20).max(1.6);
-            outlined_rect(dl, [x + w * 0.10, y + (h - t) * 0.5], [x + w * 0.90, y + (h + t) * 0.5], color, outline);
-            outlined_rect(dl, [x + (w - t) * 0.5, y + h * 0.10], [x + (w + t) * 0.5, y + h * 0.90], color, outline);
+            outlined_rect(
+                dl,
+                [x + w * 0.10, y + (h - t) * 0.5],
+                [x + w * 0.90, y + (h + t) * 0.5],
+                color,
+                outline,
+            );
+            outlined_rect(
+                dl,
+                [x + (w - t) * 0.5, y + h * 0.10],
+                [x + (w + t) * 0.5, y + h * 0.90],
+                color,
+                outline,
+            );
         }
         EspIconKind::Item => {
             let cx = x + w * 0.5;
             let cy = y + h * 0.5;
             let r = h * 0.38;
-            dl.add_circle([cx, cy], r + 0.8, outline).filled(true).build();
+            dl.add_circle([cx, cy], r + 0.8, outline)
+                .filled(true)
+                .build();
             dl.add_circle([cx, cy], r, color).filled(true).build();
         }
     }

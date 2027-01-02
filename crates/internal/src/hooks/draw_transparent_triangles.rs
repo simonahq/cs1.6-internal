@@ -39,7 +39,7 @@ unsafe extern "C" fn hooked_hud_draw_transparent() {
     gl::begin_additive_3d();
     crate::features::trail::render_3d(&cfg, engfuncs, pmove_ptr);
     crate::features::bullet_tracers::render_3d(&cfg, engfuncs);
-    crate::features::grenade_pred::render_3d(&cfg, engfuncs, pmove_ptr);
+    crate::features::grenade_prediction::render_3d(&cfg, engfuncs, pmove_ptr);
     gl::end_additive_3d();
 }
 

@@ -10,7 +10,8 @@ use std::sync::{Mutex, OnceLock};
 use imgui::Ui;
 
 use crate::config::Config;
-use crate::core::offsets::{Offsets, movevars as mv_off, trace};
+use crate::core::constants::grenade;
+use crate::core::offsets::{Offsets, movevars, trace};
 use crate::features::aimbot::forward_from_angles;
 use crate::features::esp::project_world;
 use crate::sdk::cl_entity::{
@@ -19,25 +20,15 @@ use crate::sdk::cl_entity::{
 };
 use crate::sdk::engine::EngineApi;
 use crate::sdk::event_api::EventApi;
-use crate::sdk::pmove;
-use crate::sdk::vec::Vec3;
+use crate::sdk::player_move;
+use crate::sdk::vector::Vec3;
 use crate::system::gl;
-
-const DEFAULT_SV_GRAVITY: f32 = 800.0;
-const SIM_STEP_DT: f32 = 0.01;
-const HE_GRAVITY_SCALE: f32 = 0.55;
-const FLASH_SMOKE_GRAVITY_SCALE: f32 = 0.50;
-const BOUNCE_DAMPING: f32 = 0.75;
-const HE_BLAST_RADIUS: f32 = 350.0;
-const HE_MAX_DAMAGE: f32 = 98.0;
-const GRENADE_FUSE_SECS: f32 = 1.50;
-const SMOKE_ROLL_SECS: f32 = 3.0;
 
 #[inline]
 const fn grenade_gravity_scale(kind: ThrownGrenadeKind) -> f32 {
     match kind {
-        ThrownGrenadeKind::He => HE_GRAVITY_SCALE,
-        ThrownGrenadeKind::Flash | ThrownGrenadeKind::Smoke => FLASH_SMOKE_GRAVITY_SCALE,
+        ThrownGrenadeKind::He => grenade::HE_GRAVITY_SCALE,
+        ThrownGrenadeKind::Flash | ThrownGrenadeKind::Smoke => grenade::FLASH_SMOKE_GRAVITY_SCALE,
     }
 }
 
@@ -91,23 +82,27 @@ fn held_grenade(api: EngineApi) -> Option<ThrownGrenadeKind> {
 fn current_sv_gravity(api: EngineApi) -> f32 {
     let mv_ptr = crate::hooks::calc_refdef::last_movevars();
     if mv_ptr != 0 {
-        let g = unsafe { ((mv_ptr + mv_off::GRAVITY) as *const f32).read_unaligned() };
-        if g.is_finite() && (50.0..=4000.0).contains(&g) {
+        let g = unsafe { ((mv_ptr + movevars::GRAVITY) as *const f32).read_unaligned() };
+        if g.is_finite() && (grenade::GRAVITY_MIN..=grenade::GRAVITY_MAX).contains(&g) {
             return g;
         }
     }
-    api.server_gravity().unwrap_or(DEFAULT_SV_GRAVITY)
+    api.server_gravity().unwrap_or(grenade::DEFAULT_SV_GRAVITY)
 }
 
 /// Estimates self-damage from an HE detonation at `blast_pos` relative to `player_pos`.
 #[inline]
 pub fn estimate_he_self_damage(player_pos: Vec3, blast_pos: Vec3, clear_los: bool) -> i32 {
     let dist = player_pos.sub(blast_pos).length_3d();
-    if dist >= HE_BLAST_RADIUS {
+    if dist >= grenade::HE_BLAST_RADIUS {
         return 0;
     }
-    let raw = (1.0 - dist / HE_BLAST_RADIUS) * HE_MAX_DAMAGE;
-    let dmg = if clear_los { raw } else { raw * 0.35 };
+    let raw = (1.0 - dist / grenade::HE_BLAST_RADIUS) * grenade::HE_MAX_DAMAGE;
+    let dmg = if clear_los {
+        raw
+    } else {
+        raw * grenade::HE_OBSCURED_DAMAGE_FACTOR
+    };
     dmg.round().max(0.0) as i32
 }
 
@@ -122,50 +117,55 @@ fn simulate_arc(
     duration: f32,
     local_ent: i32,
     ev: EventApi,
-) -> (Vec<Vec3>, Vec<Vec3>) {
+) -> Vec<Vec3> {
     let mut pos = start_pos;
     let mut vel = start_vel;
     let grav = sv_grav * grav_scale;
-    // GoldSrc `MOVETYPE_BOUNCE` overbounce is `2.0 - pev->gravity` (`1.45` HE, `1.50` Flash/Smoke).
     let overbounce = 2.0 - grav_scale;
-    let max_iters = ((duration / SIM_STEP_DT).ceil() as usize).clamp(4, 320);
+    let max_iters = ((duration / grenade::SIM_STEP_DT).ceil() as usize).clamp(4, grenade::MAX_SIM_ITERS);
     let mut path = Vec::with_capacity(max_iters + 1);
-    let mut bounces = Vec::with_capacity(8);
     path.push(pos);
 
-    ev.set_trace_hull(2);
+    ev.set_up_player_prediction(false, true);
+    ev.push_pm_states();
+    ev.set_solid_players(local_ent - 1);
+    ev.set_trace_hull(trace::HULL_POINT);
+
     let mut collisions = 0u32;
     let mut elapsed = 0.0f32;
     let mut guard = 0usize;
 
-    while elapsed < duration && guard < 360 {
+    while elapsed < duration && guard < grenade::MAX_SIM_ITERS {
         guard += 1;
-        let dt = (duration - elapsed).min(SIM_STEP_DT);
-        // Half-gravity before move (exact `SV_AddGravity` / `SV_Physics_Toss` split).
+        let dt = (duration - elapsed).min(grenade::SIM_STEP_DT);
         vel.z -= 0.5 * grav * dt;
         let next = pos.add(vel.scale(dt));
 
-        if let Some(tr) = ev.player_trace(pos, next, trace::PM_STUDIO_BOX, -1)
-            && tr.ent != local_ent
+        if let Some(tr) = ev.player_trace(pos, next, trace::PM_NORMAL, -1)
+            && ev.index_from_trace(&tr) != local_ent
             && tr.fraction < 1.0
         {
             let frac = tr.fraction;
             let hit = pos.add(vel.scale(dt * frac));
             path.push(hit);
-            bounces.push(hit);
 
             let n = tr.plane_normal;
             let proj = vel.dot(n);
-            vel = vel.sub(n.scale(overbounce * proj)).scale(BOUNCE_DAMPING);
-            if n.z > 0.7 && vel.z.abs() < 20.0 && vel.length_2d() < 20.0 {
+            vel = vel
+                .sub(n.scale(overbounce * proj))
+                .scale(grenade::BOUNCE_DAMPING);
+            if n.z > grenade::REST_NORMAL_MIN_Z
+                && vel.z.abs() < grenade::REST_SPEED_EPS
+                && vel.length_2d() < grenade::REST_SPEED_EPS
+            {
                 break;
             }
 
             collisions += 1;
-            if collisions > 30 {
+            if collisions > grenade::MAX_COLLISIONS {
                 break;
             }
-            pos = hit.add(n.scale(0.5));
+            pos = hit.add(n.scale(grenade::SURFACE_NUDGE));
             vel.z -= 0.5 * grav * dt * frac;
             elapsed += dt * frac;
             continue;
@@ -177,10 +177,11 @@ fn simulate_arc(
         elapsed += dt;
     }
 
-    (path, bounces)
+    ev.pop_pm_states();
+    path
 }
 
-fn draw_3d_arc(path: &[Vec3], bounces: &[Vec3], kind: ThrownGrenadeKind, col: [f32; 4]) {
+fn draw_3d_arc(path: &[Vec3], kind: ThrownGrenadeKind, col: [f32; 4]) {
     if path.len() < 2 {
         return;
     }
@@ -197,40 +198,24 @@ fn draw_3d_arc(path: &[Vec3], bounces: &[Vec3], kind: ThrownGrenadeKind, col: [f
     gl::draw_3d_line_strip(&glow_verts, 5.5);
     gl::draw_3d_line_strip(&core_verts, 2.0);
 
-    // 3D bounce cross markers.
-    let mut markers = Vec::with_capacity((bounces.len() + 1) * 3);
-    let bounce_col = [1.0, 1.0, 1.0, col[3] * 0.9];
-    for &b in bounces {
-        let r = 3.5;
-        markers.push(([b.x - r, b.y, b.z], [b.x + r, b.y, b.z], bounce_col));
-        markers.push(([b.x, b.y - r, b.z], [b.x, b.y + r, b.z], bounce_col));
-        markers.push(([b.x, b.y, b.z - r], [b.x, b.y, b.z + r], bounce_col));
-    }
-    if let Some(&end) = path.last() {
-        let r = 5.5;
-        markers.push(([end.x - r, end.y, end.z], [end.x + r, end.y, end.z], col));
-        markers.push(([end.x, end.y - r, end.z], [end.x, end.y + r, end.z], col));
-        markers.push(([end.x, end.y, end.z - r], [end.x, end.y, end.z + r], col));
-
-        if kind == ThrownGrenadeKind::He {
-            const SEGS: usize = 48;
-            let ring_col = [0.96, 0.38, 0.38, 0.72];
-            let mut ring = Vec::with_capacity(SEGS + 1);
-            for i in 0..=SEGS {
-                let ang = (i as f32 / SEGS as f32) * std::f32::consts::TAU;
-                ring.push((
-                    [
-                        end.x + ang.cos() * HE_BLAST_RADIUS,
-                        end.y + ang.sin() * HE_BLAST_RADIUS,
-                        end.z + 2.0,
-                    ],
-                    ring_col,
-                ));
-            }
-            gl::draw_3d_line_strip(&ring, 2.2);
+    if kind == ThrownGrenadeKind::He
+        && let Some(&end) = path.last()
+    {
+        let ring_col = [0.96, 0.38, 0.38, 0.72];
+        let mut ring = Vec::with_capacity(grenade::BLAST_RING_SEGS + 1);
+        for i in 0..=grenade::BLAST_RING_SEGS {
+            let ang = (i as f32 / grenade::BLAST_RING_SEGS as f32) * std::f32::consts::TAU;
+            ring.push((
+                [
+                    end.x + ang.cos() * grenade::HE_BLAST_RADIUS,
+                    end.y + ang.sin() * grenade::HE_BLAST_RADIUS,
+                    end.z + 2.0,
+                ],
+                ring_col,
+            ));
         }
+        gl::draw_3d_line_strip(&ring, 2.2);
     }
-    gl::draw_3d_lines(&markers, 2.0);
 }
 
 /// Renders 3D grenade trajectories inside `HUD_DrawTransparentTriangles` and caches endpoints for 2D labels.
@@ -250,7 +235,7 @@ pub fn render_3d(cfg: &Config, engfuncs: usize, pmove_ptr: usize) {
     let Some(ev) = EventApi::from_engine(api) else {
         return;
     };
-    let pm_state = unsafe { pmove::read_state_from_ptr_var(pmove_ptr) };
+    let pm_state = unsafe { player_move::read_state_from_ptr_var(pmove_ptr) };
     let eye = pm_state
         .map(|s| s.origin.add(s.view_ofs))
         .filter(|e| e.x != 0.0 || e.y != 0.0 || e.z != 0.0)
@@ -264,7 +249,6 @@ pub fn render_3d(cfg: &Config, engfuncs: usize, pmove_ptr: usize) {
     let sv_grav = current_sv_gravity(api);
     let now = api.client_time().unwrap_or(0.0);
 
-    // 1. Live in-flight grenades.
     let world_nades = collect_thrown_grenades(api);
     st.in_flight.retain(|idx, entry| {
         now >= entry.last_seen_time
@@ -300,18 +284,23 @@ pub fn render_3d(cfg: &Config, engfuncs: usize, pmove_ptr: usize) {
             continue;
         }
         let fuse = match g.kind {
-            ThrownGrenadeKind::Smoke => SMOKE_ROLL_SECS,
-            ThrownGrenadeKind::He | ThrownGrenadeKind::Flash => GRENADE_FUSE_SECS,
+            ThrownGrenadeKind::Smoke => grenade::SMOKE_ROLL_SECS,
+            ThrownGrenadeKind::He | ThrownGrenadeKind::Flash => grenade::GRENADE_FUSE_SECS,
         };
         let remaining = (fuse - (now - entry.spawn_time)).clamp(0.05, fuse);
-        let (path, bounces) =
-            simulate_arc(g.origin, entry.vel, sv_grav, grav_scale, remaining, local_ent, ev);
-        draw_3d_arc(&path, &bounces, g.kind, col);
+        let path = simulate_arc(
+            g.origin, entry.vel, sv_grav, grav_scale, remaining, local_ent, ev,
+        );
+        draw_3d_arc(&path, g.kind, col);
 
         if let Some(&end) = path.last() {
             let self_dmg = if g.kind == ThrownGrenadeKind::He {
-                ev.set_trace_hull(2);
-                let clear = is_point_visible(eye, end.add(Vec3::new(0.0, 0.0, 4.0)), Some(ev));
+                ev.set_trace_hull(trace::HULL_POINT);
+                let clear = is_point_visible(
+                    eye,
+                    end.add(Vec3::new(0.0, 0.0, grenade::SELF_DAMAGE_EYE_OFFSET)),
+                    Some(ev),
+                );
                 estimate_he_self_damage(eye, end, clear)
             } else {
                 0
@@ -330,7 +319,6 @@ pub fn render_3d(cfg: &Config, engfuncs: usize, pmove_ptr: usize) {
         }
     }
 
-    // 2. Held-grenade preview arc (exact CS 1.6 `CGrenade` throw formula: `(90 - pitch) * 6`, cap `750`).
     let Some(kind) = held_grenade(api) else {
         return;
     };
@@ -339,29 +327,35 @@ pub fn render_3d(cfg: &Config, engfuncs: usize, pmove_ptr: usize) {
     };
 
     let throw_pitch = if view_angles.x < 0.0 {
-        -10.0 + view_angles.x * (80.0 / 90.0)
+        -10.0 + view_angles.x * grenade::THROW_PITCH_DOWN_SCALE
     } else {
-        -10.0 + view_angles.x * (100.0 / 90.0)
+        -10.0 + view_angles.x * grenade::THROW_PITCH_UP_SCALE
     };
-    let throw_speed = ((90.0 - throw_pitch) * 6.0).clamp(80.0, 750.0);
+    let throw_speed = ((90.0 - throw_pitch) * grenade::THROW_SPEED_FACTOR)
+        .clamp(grenade::THROW_SPEED_MIN, grenade::THROW_SPEED_MAX);
     let throw_dir = forward_from_angles(Vec3::new(throw_pitch, view_angles.y, 0.0));
     let player_vel = pm_state.map(|s| s.velocity).unwrap_or_default();
 
-    let start_pos = eye.add(throw_dir.scale(16.0));
+    let start_pos = eye.add(throw_dir.scale(grenade::THROW_START_OFFSET));
     let start_vel = throw_dir.scale(throw_speed).add(player_vel);
     let grav_scale = grenade_gravity_scale(kind);
     let dur = match kind {
-        ThrownGrenadeKind::Smoke => SMOKE_ROLL_SECS,
-        ThrownGrenadeKind::He | ThrownGrenadeKind::Flash => GRENADE_FUSE_SECS,
+        ThrownGrenadeKind::Smoke => grenade::SMOKE_ROLL_SECS,
+        ThrownGrenadeKind::He | ThrownGrenadeKind::Flash => grenade::GRENADE_FUSE_SECS,
     };
-    let (path, bounces) =
-        simulate_arc(start_pos, start_vel, sv_grav, grav_scale, dur, local_ent, ev);
-    draw_3d_arc(&path, &bounces, kind, col);
+    let path = simulate_arc(
+        start_pos, start_vel, sv_grav, grav_scale, dur, local_ent, ev,
+    );
+    draw_3d_arc(&path, kind, col);
 
     if let Some(&end) = path.last() {
         let self_dmg = if kind == ThrownGrenadeKind::He {
-            ev.set_trace_hull(2);
-            let clear = is_point_visible(eye, end.add(Vec3::new(0.0, 0.0, 4.0)), Some(ev));
+            ev.set_trace_hull(trace::HULL_POINT);
+            let clear = is_point_visible(
+                eye,
+                end.add(Vec3::new(0.0, 0.0, grenade::SELF_DAMAGE_EYE_OFFSET)),
+                Some(ev),
+            );
             estimate_he_self_damage(eye, end, clear)
         } else {
             0
@@ -401,7 +395,10 @@ pub fn render(ui: &Ui, cfg: &Config, offsets: &Offsets) {
     let col = cfg.visuals.grenade_pred_color;
 
     for item in &st.labels {
-        let label = match (item.tag.as_deref(), item.kind == ThrownGrenadeKind::He && item.self_dmg > 0) {
+        let label = match (
+            item.tag.as_deref(),
+            item.kind == ThrownGrenadeKind::He && item.self_dmg > 0,
+        ) {
             (Some(t), true) => format!("{t}  -{} HP", item.self_dmg),
             (None, true) => format!("-{} HP", item.self_dmg),
             (Some(t), false) => t.to_owned(),

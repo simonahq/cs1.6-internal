@@ -17,7 +17,7 @@ pub fn on_render(
 ) {
     crate::features::visuals::render(ui, cfg, offsets);
     crate::features::world_visuals::render(cfg, offsets);
-    crate::features::grenade_pred::render(ui, cfg, offsets);
+    crate::features::grenade_prediction::render(ui, cfg, offsets);
     crate::features::esp::render(
         ui,
         cfg,

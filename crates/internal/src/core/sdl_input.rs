@@ -6,17 +6,7 @@ use imgui::Key;
 
 use crate::core::runtime;
 
-const SDL_KEYDOWN: u32 = 0x300;
-const SDL_KEYUP: u32 = 0x301;
-const SDL_TEXTINPUT: u32 = 0x303;
-const SDL_MOUSEMOTION: u32 = 0x400;
-const SDL_MOUSEBUTTONDOWN: u32 = 0x401;
-const SDL_MOUSEBUTTONUP: u32 = 0x402;
-const SDL_MOUSEWHEEL: u32 = 0x403;
-const SDL_MOUSEWHEEL_FLIPPED: u32 = 1;
-
-const SDL_SCANCODE_DELETE: i32 = 76;
-const SDLK_DELETE: i32 = 127;
+use crate::core::constants::sdl;
 
 #[repr(C)]
 pub struct SdlEvent {
@@ -110,16 +100,16 @@ pub fn map_scancode(scancode: i32) -> Option<Key> {
     }
 }
 
-/// Extracts `(x, y)` scroll deltas from an `SDL_MOUSEWHEEL` event, respecting flipped direction.
+/// Extracts `(x, y)` scroll deltas from an `sdl::SDL_MOUSEWHEEL` event, respecting flipped direction.
 pub fn decode_mouse_wheel(ev: &SdlEvent) -> Option<(f32, f32)> {
-    if ev.ty != SDL_MOUSEWHEEL {
+    if ev.ty != sdl::SDL_MOUSEWHEEL {
         return None;
     }
     let raw = ev as *const SdlEvent as *const u8;
     let mut x = unsafe { raw.add(16).cast::<i32>().read_unaligned() } as f32;
     let mut y = unsafe { raw.add(20).cast::<i32>().read_unaligned() } as f32;
     let direction = unsafe { raw.add(24).cast::<u32>().read_unaligned() };
-    if direction == SDL_MOUSEWHEEL_FLIPPED {
+    if direction == sdl::SDL_MOUSEWHEEL_FLIPPED {
         x = -x;
         y = -y;
     }
@@ -137,21 +127,21 @@ pub fn handle_sdl_event(ev: &SdlEvent) -> bool {
 pub fn handle_sdl_event_with_wheel(ev: &SdlEvent, forward_wheel: bool) -> bool {
     let raw = ev as *const SdlEvent as *const u8;
     match ev.ty {
-        SDL_KEYDOWN => {
+        sdl::SDL_KEYDOWN => {
             let scancode = unsafe { raw.add(16).cast::<i32>().read_unaligned() };
             let sym = unsafe { raw.add(20).cast::<i32>().read_unaligned() };
-            if scancode == SDL_SCANCODE_DELETE || sym == SDLK_DELETE {
+            if scancode == sdl::SDL_SCANCODE_DELETE || sym == sdl::SDLK_DELETE {
                 return true;
             }
             runtime::is_menu_open()
         }
-        SDL_KEYUP => {
+        sdl::SDL_KEYUP => {
             // Never swallow key-up events so held game keys cannot get stuck after opening the menu.
             let scancode = unsafe { raw.add(16).cast::<i32>().read_unaligned() };
             let sym = unsafe { raw.add(20).cast::<i32>().read_unaligned() };
-            scancode == SDL_SCANCODE_DELETE || sym == SDLK_DELETE
+            scancode == sdl::SDL_SCANCODE_DELETE || sym == sdl::SDLK_DELETE
         }
-        SDL_TEXTINPUT => {
+        sdl::SDL_TEXTINPUT => {
             if runtime::is_menu_open() {
                 // SDL_TextInputEvent.text starts at offset 12 (32-byte null-terminated UTF-8).
                 let text_ptr = unsafe { raw.add(12).cast::<std::ffi::c_char>() };
@@ -164,10 +154,10 @@ pub fn handle_sdl_event_with_wheel(ev: &SdlEvent, forward_wheel: bool) -> bool {
             }
             false
         }
-        SDL_MOUSEMOTION => runtime::is_menu_open(),
-        SDL_MOUSEBUTTONDOWN => runtime::is_menu_open(),
-        SDL_MOUSEBUTTONUP => false,
-        SDL_MOUSEWHEEL => {
+        sdl::SDL_MOUSEMOTION => runtime::is_menu_open(),
+        sdl::SDL_MOUSEBUTTONDOWN => runtime::is_menu_open(),
+        sdl::SDL_MOUSEBUTTONUP => false,
+        sdl::SDL_MOUSEWHEEL => {
             if forward_wheel && let Some((x, y)) = decode_mouse_wheel(ev) {
                 runtime::set_mouse_wheel(x, y);
             }

@@ -1,7 +1,7 @@
 use simona_cs16::config::Config;
 use simona_cs16::hooks::create_move::{on_create_move, on_create_move_state};
-use simona_cs16::sdk::pmove::PlayerMoveState;
-use simona_cs16::sdk::{buttons, consts, usercmd::UserCmd};
+use simona_cs16::sdk::player_move::PlayerMoveState;
+use simona_cs16::sdk::{buttons, constants, user_cmd::UserCmd};
 
 #[test]
 fn dispatches_bhop_when_enabled() {
@@ -13,11 +13,11 @@ fn dispatches_bhop_when_enabled() {
         ..Default::default()
     };
 
-    on_create_move(&cfg, &mut cmd, 0, 0, 0, 0, 0);
+    on_create_move(&cfg, &mut cmd, 0, 0, 0, 0);
     assert_eq!(cmd.buttons & buttons::IN_JUMP, 0);
 
     cmd.buttons = buttons::IN_JUMP;
-    on_create_move(&cfg, &mut cmd, consts::FL_ONGROUND, 0, 0, 0, 0);
+    on_create_move(&cfg, &mut cmd, constants::FL_ONGROUND, 0, 0, 0);
     assert_ne!(cmd.buttons & buttons::IN_JUMP, 0);
 }
 
@@ -44,7 +44,6 @@ fn disables_features_when_spectating_or_dead() {
         0,
         0,
         0,
-        0,
     );
     assert_ne!(cmd.buttons & buttons::IN_JUMP, 0);
     assert_eq!(cmd.buttons & buttons::IN_DUCK, 0);
@@ -59,7 +58,7 @@ fn blocks_attack_buttons_when_menu_open() {
         ..Default::default()
     };
 
-    on_create_move(&cfg, &mut cmd, consts::FL_ONGROUND, 0, 0, 0, 0);
+    on_create_move(&cfg, &mut cmd, constants::FL_ONGROUND, 0, 0, 0);
     assert_eq!(cmd.buttons & (buttons::IN_ATTACK | buttons::IN_ATTACK2), 0);
     assert_ne!(cmd.buttons & buttons::IN_FORWARD, 0);
 }

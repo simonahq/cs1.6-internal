@@ -2,10 +2,10 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
-use crate::core::offsets::{Offsets, cl_entity as ce, movevars as mv, ref_params as rp, trace};
+use crate::core::offsets::{Offsets, cl_entity, movevars, ref_params, trace};
 use crate::sdk::engine::EngineApi;
 use crate::sdk::event_api::EventApi;
-use crate::sdk::vec::Vec3;
+use crate::sdk::vector::Vec3;
 use crate::system::memory::InlineDetour;
 
 type VCalcRefdefFn = unsafe extern "C" fn(pparams: *mut u8);
@@ -125,13 +125,13 @@ unsafe extern "C" fn hooked_v_calc_refdef(pparams: *mut u8) {
     };
 
     if let Some(ref c) = cfg {
-        let punch = unsafe { read_vec3(pparams, rp::PUNCHANGLE) };
+        let punch = unsafe { read_vec3(pparams, ref_params::PUNCHANGLE) };
         LAST_PUNCH_X.store(punch.x.to_bits(), Ordering::Release);
         LAST_PUNCH_Y.store(punch.y.to_bits(), Ordering::Release);
         LAST_PUNCH_Z.store(punch.z.to_bits(), Ordering::Release);
         // Zero `pparams->punchangle` before `V_CalcRefdef` so the engine does not add recoil kick to the camera.
         if c.combat.no_recoil.value {
-            unsafe { write_vec3(pparams, rp::PUNCHANGLE, Vec3::default()) };
+            unsafe { write_vec3(pparams, ref_params::PUNCHANGLE, Vec3::default()) };
         }
     }
 
@@ -146,15 +146,15 @@ unsafe extern "C" fn hooked_v_calc_refdef(pparams: *mut u8) {
         return;
     };
 
-    let cam_fwd = unsafe { read_vec3(pparams, rp::FORWARD) };
-    let cam_right = unsafe { read_vec3(pparams, rp::RIGHT) };
-    let movevars = unsafe { pparams.add(rp::MOVEVARS).cast::<usize>().read_unaligned() };
+    let cam_fwd = unsafe { read_vec3(pparams, ref_params::FORWARD) };
+    let cam_right = unsafe { read_vec3(pparams, ref_params::RIGHT) };
+    let movevars = unsafe { pparams.add(ref_params::MOVEVARS).cast::<usize>().read_unaligned() };
     LAST_MOVEVARS.store(movevars, Ordering::Release);
 
     if movevars != 0 {
         let mv_ptr = movevars as *const u8;
-        let aa = unsafe { mv_ptr.add(mv::AIRACCELERATE).cast::<f32>().read_unaligned() };
-        let ms = unsafe { mv_ptr.add(mv::MAXSPEED).cast::<f32>().read_unaligned() };
+        let aa = unsafe { mv_ptr.add(movevars::AIRACCELERATE).cast::<f32>().read_unaligned() };
+        let ms = unsafe { mv_ptr.add(movevars::MAXSPEED).cast::<f32>().read_unaligned() };
         if aa.is_finite() && aa > 0.0 {
             LAST_AIR_ACCEL.store(aa.to_bits(), Ordering::Release);
         }
@@ -171,10 +171,10 @@ unsafe extern "C" fn hooked_v_calc_refdef(pparams: *mut u8) {
     LAST_RIGHT_Z.store(cam_right.z.to_bits(), Ordering::Release);
 
     if cfg.visuals.thirdperson.value {
-        let spectator = unsafe { pparams.add(rp::SPECTATOR).cast::<i32>().read_unaligned() };
-        let health = unsafe { pparams.add(rp::HEALTH).cast::<i32>().read_unaligned() };
+        let spectator = unsafe { pparams.add(ref_params::SPECTATOR).cast::<i32>().read_unaligned() };
+        let health = unsafe { pparams.add(ref_params::HEALTH).cast::<i32>().read_unaligned() };
         let pmove_alive = unsafe {
-            crate::sdk::pmove::read_state_from_ptr_var(PMOVE_PTR_ADDR.load(Ordering::Acquire))
+            crate::sdk::player_move::read_state_from_ptr_var(PMOVE_PTR_ADDR.load(Ordering::Acquire))
         }
         .is_none_or(|s| !s.dead && !s.spectator);
         let api = EngineApi::from_addr(ENG_FUNCS_ADDR.load(Ordering::Acquire));
@@ -185,17 +185,17 @@ unsafe extern "C" fn hooked_v_calc_refdef(pparams: *mut u8) {
             )
         });
         if spectator == 0 && health > 0 && pmove_alive && !extra_spec {
-            let eye = unsafe { read_vec3(pparams, rp::VIEWORG) };
-            let forward = unsafe { read_vec3(pparams, rp::FORWARD) };
-            let up = unsafe { read_vec3(pparams, rp::UP) };
+            let eye = unsafe { read_vec3(pparams, ref_params::VIEWORG) };
+            let forward = unsafe { read_vec3(pparams, ref_params::FORWARD) };
+            let up = unsafe { read_vec3(pparams, ref_params::UP) };
             let dist = cfg.visuals.thirdperson_dist.effective_value();
             let desired = eye.add(forward.scale(-dist)).add(up.scale(8.0));
 
             let cam = EngineApi::from_addr(ENG_FUNCS_ADDR.load(Ordering::Acquire))
                 .and_then(EventApi::from_engine)
                 .and_then(|ev| {
-                    ev.set_trace_hull(2);
-                    ev.player_trace(eye, desired, trace::PM_WORLD_ONLY, -1)
+                    ev.set_trace_hull(trace::HULL_POINT);
+                    ev.player_trace(eye, desired, trace::PM_WORLD_ONLY, trace::NO_IGNORE_ENT)
                 })
                 .map(|tr| {
                     if tr.fraction < 1.0 {
@@ -208,17 +208,17 @@ unsafe extern "C" fn hooked_v_calc_refdef(pparams: *mut u8) {
                 })
                 .unwrap_or(desired);
 
-            unsafe { write_vec3(pparams, rp::VIEWORG, cam) };
+            unsafe { write_vec3(pparams, ref_params::VIEWORG, cam) };
         }
     } else if cfg.visuals.viewmodel_offset.value
         && let Some(api) = EngineApi::from_addr(ENG_FUNCS_ADDR.load(Ordering::Acquire))
         && let Some(vm) = api.view_model()
     {
         let vm_mut = vm.cast_mut();
-        let orig = unsafe { read_vec3(vm_mut, ce::ORIGIN) };
-        let forward = unsafe { read_vec3(pparams, rp::FORWARD) };
-        let right = unsafe { read_vec3(pparams, rp::RIGHT) };
-        let up = unsafe { read_vec3(pparams, rp::UP) };
+        let orig = unsafe { read_vec3(vm_mut, cl_entity::ORIGIN) };
+        let forward = unsafe { read_vec3(pparams, ref_params::FORWARD) };
+        let right = unsafe { read_vec3(pparams, ref_params::RIGHT) };
+        let up = unsafe { read_vec3(pparams, ref_params::UP) };
         let ox = cfg.visuals.viewmodel_x.effective_value();
         let oy = cfg.visuals.viewmodel_y.effective_value();
         let oz = cfg.visuals.viewmodel_z.effective_value();
@@ -226,7 +226,7 @@ unsafe extern "C" fn hooked_v_calc_refdef(pparams: *mut u8) {
             .add(right.scale(ox))
             .add(forward.scale(oy))
             .add(up.scale(oz));
-        unsafe { write_vec3(vm_mut, ce::ORIGIN, shifted) };
+        unsafe { write_vec3(vm_mut, cl_entity::ORIGIN, shifted) };
     }
 }
 

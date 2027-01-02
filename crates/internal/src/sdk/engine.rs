@@ -2,8 +2,9 @@
 
 use std::ffi::{CStr, CString, c_char, c_int};
 
-use crate::core::offsets::{efx_api as efx_off, engine as off};
-use crate::sdk::vec::Vec3;
+use crate::core::offsets::{cvar, efx_api, engine};
+use crate::sdk::event_api::PmTrace;
+use crate::sdk::vector::Vec3;
 
 type GetMaxClientsFn = unsafe extern "C" fn() -> c_int;
 type GetLocalPlayerFn = unsafe extern "C" fn() -> *const u8;
@@ -19,6 +20,37 @@ type SetFilterModeFn = unsafe extern "C" fn(mode: c_int);
 type SetFilterColorFn = unsafe extern "C" fn(r: f32, g: f32, b: f32);
 type SetFilterBrightnessFn = unsafe extern "C" fn(brightness: f32);
 type CvarSetFn = unsafe extern "C" fn(name: *const c_char, value: *const c_char);
+type CvarPointerFn = unsafe extern "C" fn(name: *const c_char) -> *mut u8;
+type AngleVectorsFn =
+    unsafe extern "C" fn(angles: *const f32, forward: *mut f32, right: *mut f32, up: *mut f32);
+type PmTraceLineFn = unsafe extern "C" fn(
+    start: *const f32,
+    end: *const f32,
+    flags: c_int,
+    usehull: c_int,
+    ignore_pe: c_int,
+) -> *mut PmTrace;
+type RandomFloatFn = unsafe extern "C" fn(low: f32, high: f32) -> f32;
+type RandomLongFn = unsafe extern "C" fn(low: c_int, high: c_int) -> c_int;
+type GetClientMaxspeedFn = unsafe extern "C" fn() -> f32;
+type ScreenFadeFn = unsafe extern "C" fn(fade: *mut ScreenFade);
+
+/// GoldSrc `screenfade_t` (`common/screenfade.h`).
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ScreenFade {
+    pub fade_speed: f32,
+    pub fade_end: f32,
+    pub fade_total_end: f32,
+    pub fade_reset: f32,
+    pub fader: u8,
+    pub fadeg: u8,
+    pub fadeb: u8,
+    pub fadealpha: u8,
+    pub fade_flags: i32,
+}
+
+const _: () = assert!(std::mem::size_of::<ScreenFade>() == 24);
 type RBeamPointsFn = unsafe extern "C" fn(
     start: *mut f32,
     end: *mut f32,
@@ -93,7 +125,7 @@ impl EngineApi {
     }
 
     pub fn max_clients(&self) -> i32 {
-        let addr = unsafe { self.slot_addr(off::GET_MAX_CLIENTS) };
+        let addr = unsafe { self.slot_addr(engine::GET_MAX_CLIENTS) };
         if addr == 0 {
             return 0;
         }
@@ -102,7 +134,7 @@ impl EngineApi {
     }
 
     pub fn local_player(&self) -> Option<*const u8> {
-        let addr = unsafe { self.slot_addr(off::GET_LOCAL_PLAYER) };
+        let addr = unsafe { self.slot_addr(engine::GET_LOCAL_PLAYER) };
         if addr == 0 {
             return None;
         }
@@ -112,7 +144,7 @@ impl EngineApi {
     }
 
     pub fn view_model(&self) -> Option<*const u8> {
-        let addr = unsafe { self.slot_addr(off::GET_VIEW_MODEL) };
+        let addr = unsafe { self.slot_addr(engine::GET_VIEW_MODEL) };
         if addr == 0 {
             return None;
         }
@@ -122,7 +154,7 @@ impl EngineApi {
     }
 
     pub fn entity_by_index(&self, idx: i32) -> Option<*const u8> {
-        let addr = unsafe { self.slot_addr(off::GET_ENTITY_BY_INDEX) };
+        let addr = unsafe { self.slot_addr(engine::GET_ENTITY_BY_INDEX) };
         if addr == 0 {
             return None;
         }
@@ -136,7 +168,7 @@ impl EngineApi {
         if index <= 0 {
             return None;
         }
-        let addr = unsafe { self.slot_addr(off::GET_MODEL_BY_INDEX) };
+        let addr = unsafe { self.slot_addr(engine::GET_MODEL_BY_INDEX) };
         if addr == 0 {
             return None;
         }
@@ -145,15 +177,14 @@ impl EngineApi {
         if model_ptr.is_null() {
             return None;
         }
-        let bytes = unsafe {
-            std::slice::from_raw_parts(model_ptr, crate::core::offsets::model::NAME_MAX)
-        };
+        let bytes =
+            unsafe { std::slice::from_raw_parts(model_ptr, crate::core::offsets::model::NAME_MAX) };
         let len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
         std::str::from_utf8(&bytes[..len]).ok().map(str::to_owned)
     }
 
     pub fn player_name(&self, idx: i32) -> Option<String> {
-        let addr = unsafe { self.slot_addr(off::GET_PLAYER_INFO) };
+        let addr = unsafe { self.slot_addr(engine::GET_PLAYER_INFO) };
         if addr == 0 {
             return None;
         }
@@ -170,7 +201,7 @@ impl EngineApi {
     }
 
     pub fn is_player_spectator(&self, idx: i32) -> bool {
-        let addr = unsafe { self.slot_addr(off::GET_PLAYER_INFO) };
+        let addr = unsafe { self.slot_addr(engine::GET_PLAYER_INFO) };
         if addr == 0 {
             return false;
         }
@@ -181,7 +212,7 @@ impl EngineApi {
     }
 
     pub fn get_view_angles(&self) -> Option<Vec3> {
-        let addr = unsafe { self.slot_addr(off::GET_VIEW_ANGLES) };
+        let addr = unsafe { self.slot_addr(engine::GET_VIEW_ANGLES) };
         if addr == 0 {
             return None;
         }
@@ -192,7 +223,7 @@ impl EngineApi {
     }
 
     pub fn set_view_angles(&self, angles: Vec3) {
-        let addr = unsafe { self.slot_addr(off::SET_VIEW_ANGLES) };
+        let addr = unsafe { self.slot_addr(engine::SET_VIEW_ANGLES) };
         if addr == 0 {
             return;
         }
@@ -202,7 +233,7 @@ impl EngineApi {
     }
 
     pub fn server_gravity(&self) -> Option<f32> {
-        let addr = unsafe { self.slot_addr(off::GET_SERVER_GRAVITY) };
+        let addr = unsafe { self.slot_addr(engine::GET_SERVER_GRAVITY) };
         if addr == 0 {
             return None;
         }
@@ -212,7 +243,7 @@ impl EngineApi {
     }
 
     pub fn set_filter_mode(&self, mode: i32) {
-        let addr = unsafe { self.slot_addr(off::SET_FILTER_MODE) };
+        let addr = unsafe { self.slot_addr(engine::SET_FILTER_MODE) };
         if addr == 0 {
             return;
         }
@@ -221,7 +252,7 @@ impl EngineApi {
     }
 
     pub fn set_filter_color(&self, r: f32, g: f32, b: f32) {
-        let addr = unsafe { self.slot_addr(off::SET_FILTER_COLOR) };
+        let addr = unsafe { self.slot_addr(engine::SET_FILTER_COLOR) };
         if addr == 0 {
             return;
         }
@@ -230,7 +261,7 @@ impl EngineApi {
     }
 
     pub fn set_filter_brightness(&self, brightness: f32) {
-        let addr = unsafe { self.slot_addr(off::SET_FILTER_BRIGHTNESS) };
+        let addr = unsafe { self.slot_addr(engine::SET_FILTER_BRIGHTNESS) };
         if addr == 0 {
             return;
         }
@@ -239,7 +270,7 @@ impl EngineApi {
     }
 
     pub fn cvar_set(&self, name: &str, value: &str) {
-        let addr = unsafe { self.slot_addr(off::CVAR_SET) };
+        let addr = unsafe { self.slot_addr(engine::CVAR_SET) };
         if addr == 0 {
             return;
         }
@@ -267,7 +298,7 @@ impl EngineApi {
         let Some(efx) = self.efx_api() else {
             return;
         };
-        let addr = unsafe { ((efx + efx_off::R_BEAM_POINTS) as *const usize).read() };
+        let addr = unsafe { ((efx + efx_api::R_BEAM_POINTS) as *const usize).read() };
         if addr == 0 {
             return;
         }
@@ -294,17 +325,17 @@ impl EngineApi {
     }
 
     pub fn event_api(&self) -> Option<usize> {
-        let addr = unsafe { self.slot_addr(off::EVENT_API) };
+        let addr = unsafe { self.slot_addr(engine::EVENT_API) };
         (addr != 0).then_some(addr)
     }
 
     pub fn efx_api(&self) -> Option<usize> {
-        let addr = unsafe { self.slot_addr(off::PEFX_API) };
+        let addr = unsafe { self.slot_addr(engine::PEFX_API) };
         (addr != 0).then_some(addr)
     }
 
     pub fn client_time(&self) -> Option<f32> {
-        let addr = unsafe { self.slot_addr(off::GET_CLIENT_TIME) };
+        let addr = unsafe { self.slot_addr(engine::GET_CLIENT_TIME) };
         if addr == 0 {
             return None;
         }
@@ -314,7 +345,7 @@ impl EngineApi {
 
     /// Clears the engine HUD crosshair sprite (e.g. sniper scope crosshair) via `pfnSetCrosshair`.
     pub fn clear_crosshair(&self) {
-        let addr = unsafe { self.slot_addr(off::SET_CROSSHAIR) };
+        let addr = unsafe { self.slot_addr(engine::SET_CROSSHAIR) };
         if addr == 0 {
             return;
         }
@@ -324,7 +355,7 @@ impl EngineApi {
     }
 
     pub fn cvar_float(&self, name: &str) -> Option<f32> {
-        let addr = unsafe { self.slot_addr(off::GET_CVAR_FLOAT) };
+        let addr = unsafe { self.slot_addr(engine::GET_CVAR_FLOAT) };
         if addr == 0 {
             return None;
         }
@@ -336,7 +367,7 @@ impl EngineApi {
 
     /// Reads the active connection's round-trip latency in seconds from `pNetAPI->Status`.
     pub fn net_latency(&self) -> Option<f64> {
-        let net_api = unsafe { self.slot_addr(off::PNET_API) };
+        let net_api = unsafe { self.slot_addr(engine::PNET_API) };
         if net_api == 0 {
             return None;
         }
@@ -372,14 +403,129 @@ impl EngineApi {
         latency.is_finite().then(|| latency.clamp(0.0, 1.5))
     }
 
+    /// Calls `pfnAngleVectors` for the engine's exact `(forward, right, up)` basis.
+    #[inline]
+    pub fn angle_vectors(&self, angles: Vec3) -> (Vec3, Vec3, Vec3) {
+        let mut f = [0.0f32; 3];
+        let mut r = [0.0f32; 3];
+        let mut u = [0.0f32; 3];
+        let addr = unsafe { self.slot_addr(engine::ANGLE_VECTORS) };
+        if addr != 0 {
+            let angle_vectors: AngleVectorsFn = unsafe { std::mem::transmute(addr) };
+            let a = [angles.x, angles.y, angles.z];
+            unsafe { angle_vectors(a.as_ptr(), f.as_mut_ptr(), r.as_mut_ptr(), u.as_mut_ptr()) };
+        } else {
+            let (sp, cp) = angles.x.to_radians().sin_cos();
+            let (sy, cy) = angles.y.to_radians().sin_cos();
+            return (
+                Vec3::new(cp * cy, cp * sy, -sp),
+                Vec3::new(sy, -cy, 0.0),
+                Vec3::new(sp * cy, sp * sy, cp),
+            );
+        }
+        (
+            Vec3::new(f[0], f[1], f[2]),
+            Vec3::new(r[0], r[1], r[2]),
+            Vec3::new(u[0], u[1], u[2]),
+        )
+    }
+
+    /// Calls `PM_TraceLine` with an explicit hull and returns the engine's `pmtrace_s`.
+    pub fn pm_trace_line(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        flags: i32,
+        usehull: i32,
+        ignore_pe: i32,
+    ) -> Option<PmTrace> {
+        let addr = unsafe { self.slot_addr(engine::PM_TRACE_LINE) };
+        if addr == 0 {
+            return None;
+        }
+        let f: PmTraceLineFn = unsafe { std::mem::transmute(addr) };
+        let s = [start.x, start.y, start.z];
+        let e = [end.x, end.y, end.z];
+        let tr = unsafe { f(s.as_ptr(), e.as_ptr(), flags, usehull, ignore_pe) };
+        if tr.is_null() {
+            return None;
+        }
+        Some(unsafe { tr.read_unaligned() })
+    }
+
+    /// Calls the engine's `pfnRandomFloat` so spread sampling uses the same RNG as `FireBullets`.
+    pub fn random_float(&self, low: f32, high: f32) -> f32 {
+        let addr = unsafe { self.slot_addr(engine::RANDOM_FLOAT) };
+        if addr == 0 {
+            return low;
+        }
+        let f: RandomFloatFn = unsafe { std::mem::transmute(addr) };
+        unsafe { f(low, high) }
+    }
+
+    /// Calls the engine's `pfnRandomLong`.
+    pub fn random_long(&self, low: i32, high: i32) -> i32 {
+        let addr = unsafe { self.slot_addr(engine::RANDOM_LONG) };
+        if addr == 0 {
+            return low;
+        }
+        let f: RandomLongFn = unsafe { std::mem::transmute(addr) };
+        unsafe { f(low, high) }
+    }
+
+    /// Returns the live float value of a cvar via `pfnGetCvarPointer`.
+    pub fn cvar_value(&self, name: &str) -> Option<f32> {
+        if let Some(v) = self.cvar_float(name) {
+            return Some(v);
+        }
+        let addr = unsafe { self.slot_addr(engine::GET_CVAR_POINTER) };
+        if addr == 0 {
+            return None;
+        }
+        let Ok(cname) = CString::new(name) else {
+            return None;
+        };
+        let f: CvarPointerFn = unsafe { std::mem::transmute(addr) };
+        let ptr = unsafe { f(cname.as_ptr()) };
+        if ptr.is_null() {
+            return None;
+        }
+        let val = unsafe { ptr.add(cvar::VALUE).cast::<f32>().read_unaligned() };
+        val.is_finite().then_some(val)
+    }
+
+    /// Returns `GetClientMaxspeed()` for movement/accuracy calculations.
+    pub fn client_maxspeed(&self) -> Option<f32> {
+        let addr = unsafe { self.slot_addr(engine::GET_CLIENT_MAXSPEED) };
+        if addr == 0 {
+            return None;
+        }
+        let f: GetClientMaxspeedFn = unsafe { std::mem::transmute(addr) };
+        let v = unsafe { f() };
+        (v.is_finite() && v > 0.0).then_some(v)
+    }
+
+    /// Reads live `screenfade_t` via `pfnGetScreenFade`.
+    #[inline]
+    pub fn get_screen_fade(&self) -> Option<ScreenFade> {
+        let addr = unsafe { self.slot_addr(engine::GET_SCREEN_FADE) };
+        if addr == 0 {
+            return None;
+        }
+        let f: ScreenFadeFn = unsafe { std::mem::transmute(addr) };
+        let mut fade = ScreenFade::default();
+        unsafe { f(&mut fade) };
+        Some(fade)
+    }
+
     /// Projects a 3D world point to 2D screen pixels using `pTriAPI->WorldToScreen`.
     /// Returns `None` if the point is behind the camera.
     pub fn world_to_screen(&self, world: Vec3, screen_w: f32, screen_h: f32) -> Option<[f32; 2]> {
-        let tri_api = unsafe { self.slot_addr(off::PTRI_API) };
+        let tri_api = unsafe { self.slot_addr(engine::PTRI_API) };
         if tri_api == 0 {
             return None;
         }
-        let w2s_addr = unsafe { ((tri_api + off::TRI_WORLD_TO_SCREEN) as *const usize).read() };
+        let w2s_addr = unsafe { ((tri_api + engine::TRI_WORLD_TO_SCREEN) as *const usize).read() };
         if w2s_addr == 0 {
             return None;
         }

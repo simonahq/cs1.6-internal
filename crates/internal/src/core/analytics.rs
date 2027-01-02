@@ -1,6 +1,6 @@
 //! Pure movement & frame analytics helpers (no OS/rendering dependencies).
 
-pub const SAMPLE_COUNT: usize = 120;
+pub use crate::core::constants::analytics::SAMPLE_COUNT;
 
 pub struct FrameMetrics {
     samples_ms: [f32; SAMPLE_COUNT],

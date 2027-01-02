@@ -8,6 +8,8 @@ use crate::system::input::InputSnapshot;
 const VK_DELETE: i32 = 0x2E;
 const VK_LBUTTON: i32 = 0x01;
 const VK_RBUTTON: i32 = 0x02;
+const VK_XBUTTON1: i32 = 0x05;
+const VK_XBUTTON2: i32 = 0x06;
 
 #[repr(C)]
 struct Point {
@@ -191,6 +193,8 @@ pub fn poll_input() -> InputSnapshot {
 
     let mouse_left = unsafe { (GetAsyncKeyState(VK_LBUTTON) as u16 & 0x8000) != 0 };
     let mouse_right = unsafe { (GetAsyncKeyState(VK_RBUTTON) as u16 & 0x8000) != 0 };
+    let mouse_x1 = unsafe { (GetAsyncKeyState(VK_XBUTTON1) as u16 & 0x8000) != 0 };
+    let mouse_x2 = unsafe { (GetAsyncKeyState(VK_XBUTTON2) as u16 & 0x8000) != 0 };
 
     let mut pt = Point { x: 0, y: 0 };
     let mouse_pos = unsafe {
@@ -207,5 +211,7 @@ pub fn poll_input() -> InputSnapshot {
         mouse_pos,
         mouse_left,
         mouse_right,
+        mouse_x1,
+        mouse_x2,
     }
 }

@@ -5,12 +5,11 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::config::Config;
 use crate::config::config::SKYBOX_PRESETS;
-use crate::core::offsets::{Offsets, movevars as mv_off};
+use crate::core::constants::world_visuals;
+use crate::core::offsets::{Offsets, movevars};
 use crate::sdk::engine::EngineApi;
 
 type RLoadSkysFn = unsafe extern "C" fn();
-
-const SKY_RELOAD_MIN_INTERVAL_SECS: f32 = 1.5;
 
 struct WorldVisualsState {
     nightmode_active: bool,
@@ -41,7 +40,10 @@ fn read_movevars_sky(mv_ptr: usize) -> Option<&'static str> {
         return None;
     }
     let slice = unsafe {
-        std::slice::from_raw_parts((mv_ptr + mv_off::SKY_NAME) as *const u8, mv_off::SKY_NAME_LEN)
+        std::slice::from_raw_parts(
+            (mv_ptr + movevars::SKY_NAME) as *const u8,
+            movevars::SKY_NAME_LEN,
+        )
     };
     let len = slice.iter().position(|&b| b == 0).unwrap_or(slice.len());
     let s = std::str::from_utf8(&slice[..len]).ok()?.trim();
@@ -53,14 +55,11 @@ fn write_movevars_sky(mv_ptr: usize, name: &str) {
         return;
     }
     let dst = unsafe {
-        std::slice::from_raw_parts_mut(
-            (mv_ptr + mv_off::SKY_NAME) as *mut u8,
-            mv_off::SKY_NAME_LEN,
-        )
+        std::slice::from_raw_parts_mut((mv_ptr + movevars::SKY_NAME) as *mut u8, movevars::SKY_NAME_LEN)
     };
     dst.fill(0);
     let bytes = name.as_bytes();
-    let n = bytes.len().min(mv_off::SKY_NAME_LEN - 1);
+    let n = bytes.len().min(movevars::SKY_NAME_LEN - 1);
     dst[..n].copy_from_slice(&bytes[..n]);
 }
 
@@ -95,7 +94,11 @@ pub fn render(cfg: &Config, offsets: &Offsets) {
             }
         } else {
             let c = cfg.visuals.nightmode_color;
-            let bright = cfg.visuals.nightmode_brightness.effective_value().clamp(0.05, 1.0);
+            let bright = cfg
+                .visuals
+                .nightmode_brightness
+                .effective_value()
+                .clamp(0.05, 1.0);
             let rgb = [c[0] * bright, c[1] * bright, c[2] * bright];
             let changed = !st.nightmode_active
                 || (rgb[0] - st.last_night_rgb[0]).abs() > 0.002
@@ -140,7 +143,7 @@ pub fn render(cfg: &Config, offsets: &Offsets) {
         }
         if let (Some(cur), Some(applied)) = (current, st.applied_sky.as_deref())
             && cur != applied
-            && now >= st.last_sky_apply_time + SKY_RELOAD_MIN_INTERVAL_SECS
+            && now >= st.last_sky_apply_time + world_visuals::SKY_RELOAD_MIN_INTERVAL_SECS
         {
             st.original_sky = Some(cur.to_owned());
             st.applied_sky = None;
@@ -159,7 +162,7 @@ pub fn render(cfg: &Config, offsets: &Offsets) {
             Some(name) => {
                 if st.applied_sky.as_deref() == Some(name)
                     || (now >= st.last_sky_apply_time
-                        && now - st.last_sky_apply_time < SKY_RELOAD_MIN_INTERVAL_SECS)
+                        && now - st.last_sky_apply_time < world_visuals::SKY_RELOAD_MIN_INTERVAL_SECS)
                 {
                     None
                 } else {

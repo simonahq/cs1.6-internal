@@ -4,19 +4,14 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
 
 use crate::config::Config;
+use crate::core::constants::{backtrack, rage};
 use crate::features::aimbot::forward_from_angles;
 use crate::features::targeting::{HitboxMask, TargetBox, collect_target_boxes};
 use crate::sdk::buttons;
 use crate::sdk::cl_entity::{collect_players, interpolate_position_history, local_player_eye};
 use crate::sdk::engine::EngineApi;
-use crate::sdk::usercmd::UserCmd;
-use crate::sdk::vec::Vec3;
-
-const MAX_PLAYERS: usize = 33;
-const MAX_RECORDS_PER_PLAYER: usize = 48;
-const MAX_WINDOW_SECS: f32 = 0.42;
-const MAX_BACKTRACK_MS: f32 = 400.0;
-const MAX_BACKTRACK_FOV_DEG: f32 = 8.0;
+use crate::sdk::user_cmd::UserCmd;
+use crate::sdk::vector::Vec3;
 
 #[derive(Clone, Copy, Debug)]
 pub struct LagCompParams {
@@ -36,9 +31,9 @@ impl Default for LagCompParams {
             sv_unlag: true,
             cl_lw: true,
             cl_lc: true,
-            sv_maxunlag: 0.5,
+            sv_maxunlag: backtrack::DEFAULT_SV_MAXUNLAG,
             sv_unlagpush: 0.0,
-            cl_updaterate: 100.0,
+            cl_updaterate: backtrack::DEFAULT_CL_UPDATERATE,
         }
     }
 }
@@ -49,23 +44,23 @@ impl LagCompParams {
             latency: api.net_latency().unwrap_or(0.0),
             ..Self::default()
         };
-        if let Some(v) = api.cvar_float("sv_unlag") {
+        if let Some(v) = api.cvar_value("sv_unlag") {
             p.sv_unlag = v != 0.0;
         }
-        if let Some(v) = api.cvar_float("cl_lw") {
+        if let Some(v) = api.cvar_value("cl_lw") {
             p.cl_lw = v != 0.0;
         }
-        if let Some(v) = api.cvar_float("cl_lc") {
+        if let Some(v) = api.cvar_value("cl_lc") {
             p.cl_lc = v != 0.0;
         }
-        if let Some(v) = api.cvar_float("sv_maxunlag") {
+        if let Some(v) = api.cvar_value("sv_maxunlag") {
             p.sv_maxunlag = v.max(0.0) as f64;
         }
-        if let Some(v) = api.cvar_float("sv_unlagpush") {
+        if let Some(v) = api.cvar_value("sv_unlagpush") {
             p.sv_unlagpush = v as f64;
         }
-        if let Some(v) = api.cvar_float("cl_updaterate") {
-            p.cl_updaterate = v.max(10.0) as f64;
+        if let Some(v) = api.cvar_value("cl_updaterate") {
+            p.cl_updaterate = v.max(backtrack::MIN_CL_UPDATERATE as f32) as f64;
         }
         p
     }
@@ -73,7 +68,7 @@ impl LagCompParams {
 
 #[inline]
 pub fn effective_correct_secs(params: &LagCompParams) -> f64 {
-    let mut correct = params.latency.clamp(0.0, 1.0);
+    let mut correct = params.latency.clamp(0.0, backtrack::MAX_LATENCY_SECS);
     if params.sv_maxunlag > 0.0 {
         correct = correct.min(params.sv_maxunlag);
     }
@@ -93,13 +88,18 @@ pub fn lerp_msec_for_record_time(
         return None;
     }
     let correct = effective_correct_secs(params);
-    let update_interval = 1.0 / params.cl_updaterate.max(10.0);
-    let max_interp = (max_ms.clamp(0.0, MAX_BACKTRACK_MS) as f64 * 0.001).clamp(update_interval, 0.1);
+    let update_interval = 1.0 / params.cl_updaterate.max(backtrack::MIN_CL_UPDATERATE);
+    let max_interp = (max_ms.clamp(0.0, backtrack::MAX_BACKTRACK_MS) as f64 * 0.001)
+        .clamp(update_interval, backtrack::MAX_INTERP_SECS);
     let interptime = (now as f64 - correct + params.sv_unlagpush) - record_time as f64;
     if !(update_interval..=max_interp).contains(&interptime) {
         return None;
     }
-    Some((interptime * 1000.0).round().clamp(0.0, 100.0) as i16)
+    Some(
+        (interptime * 1000.0)
+            .round()
+            .clamp(0.0, backtrack::MAX_BACKTRACK_MS as f64) as i16,
+    )
 }
 
 #[derive(Clone, Debug)]
@@ -125,17 +125,14 @@ fn last_params() -> &'static Mutex<LagCompParams> {
 }
 
 fn current_params() -> LagCompParams {
-    last_params()
-        .lock()
-        .map(|g| *g)
-        .unwrap_or_default()
+    last_params().lock().map(|g| *g).unwrap_or_default()
 }
 
 fn history() -> &'static Mutex<Vec<VecDeque<StoredRecord>>> {
     HISTORY.get_or_init(|| {
-        let mut slots = Vec::with_capacity(MAX_PLAYERS);
-        for _ in 0..MAX_PLAYERS {
-            slots.push(VecDeque::with_capacity(MAX_RECORDS_PER_PLAYER));
+        let mut slots = Vec::with_capacity(backtrack::MAX_PLAYERS);
+        for _ in 0..backtrack::MAX_PLAYERS {
+            slots.push(VecDeque::with_capacity(backtrack::MAX_RECORDS_PER_PLAYER));
         }
         Mutex::new(slots)
     })
@@ -150,7 +147,7 @@ fn best_record_in<'a>(
     params: Option<&LagCompParams>,
     best: &mut Option<(f32, i16)>,
 ) {
-    let max_secs = (max_ms.clamp(0.0, MAX_BACKTRACK_MS)) * 0.001;
+    let max_secs = (max_ms.clamp(0.0, backtrack::MAX_BACKTRACK_MS)) * 0.001;
     for rec in records {
         let lerp = if let Some(p) = params {
             let Some(l) = lerp_msec_for_record_time(now, rec.time, p, max_ms) else {
@@ -162,14 +159,14 @@ fn best_record_in<'a>(
             if !(0.0..=max_secs).contains(&age) {
                 continue;
             }
-            (age * 1000.0).round().clamp(0.0, MAX_BACKTRACK_MS) as i16
+            (age * 1000.0).round().clamp(0.0, backtrack::MAX_BACKTRACK_MS) as i16
         };
         for &pt in &rec.points {
             let Some(dir) = pt.sub(eye).normalized() else {
                 continue;
             };
             let fov = aim_dir.dot(dir).clamp(-1.0, 1.0).acos().to_degrees();
-            if fov <= MAX_BACKTRACK_FOV_DEG && best.is_none_or(|(best_fov, _)| fov < best_fov) {
+            if fov <= backtrack::MAX_BACKTRACK_FOV_DEG && best.is_none_or(|(best_fov, _)| fov < best_fov) {
                 *best = Some((fov, lerp));
             }
         }
@@ -201,7 +198,15 @@ pub fn select_best_lerp_msec_with(
     params: &LagCompParams,
 ) -> Option<i16> {
     let mut best: Option<(f32, i16)> = None;
-    best_record_in(records.iter(), eye, aim_dir, now, max_ms, Some(params), &mut best);
+    best_record_in(
+        records.iter(),
+        eye,
+        aim_dir,
+        now,
+        max_ms,
+        Some(params),
+        &mut best,
+    );
     best.map(|(_, lerp)| lerp)
 }
 
@@ -244,12 +249,12 @@ pub fn record_players(
 
     for player in &players {
         let idx = player.index as usize;
-        if idx == 0 || idx >= MAX_PLAYERS {
+        if idx == 0 || idx >= backtrack::MAX_PLAYERS {
             continue;
         }
         let buf = &mut table[idx];
         while let Some(front) = buf.front() {
-            if now < front.rec.time || (now - front.rec.time) > MAX_WINDOW_SECS {
+            if now < front.rec.time || (now - front.rec.time) > backtrack::MAX_WINDOW_SECS {
                 buf.pop_front();
             } else {
                 break;
@@ -267,7 +272,7 @@ pub fn record_players(
             pts.push(Vec3::new(o.x, o.y, o.z + 8.0));
             pts.push(Vec3::new(o.x, o.y, o.z - 8.0));
         }
-        if buf.len() >= MAX_RECORDS_PER_PLAYER {
+        if buf.len() >= backtrack::MAX_RECORDS_PER_PLAYER {
             buf.pop_front();
         }
         let ph_origin = api
@@ -296,7 +301,7 @@ pub fn records_for_player(
     max_samples: usize,
 ) -> Vec<(i16, Vec<TargetBox>)> {
     let idx = ent_index as usize;
-    if idx == 0 || idx >= MAX_PLAYERS || max_samples == 0 {
+    if idx == 0 || idx >= backtrack::MAX_PLAYERS || max_samples == 0 {
         return Vec::new();
     }
     let params = current_params();
@@ -332,7 +337,8 @@ pub fn records_for_player(
 /// Rewinds `cmd.lerp_msec` when firing along `cmd.viewangles + punch * 2.0`, preserving any
 /// `cmd.lerp_msec` already chosen by Ragebot/Aimbot/Triggerbot.
 pub fn apply_lerp(cfg: &Config, cmd: &mut UserCmd, punch: Vec3, engfuncs_addr: usize) {
-    if !cfg.combat.backtrack.value || cmd.lerp_msec != 0 || (cmd.buttons & buttons::IN_ATTACK) == 0 {
+    if !cfg.combat.backtrack.value || cmd.lerp_msec != 0 || (cmd.buttons & buttons::IN_ATTACK) == 0
+    {
         return;
     }
     let Some(api) = EngineApi::from_addr(engfuncs_addr) else {
@@ -349,7 +355,7 @@ pub fn apply_lerp(cfg: &Config, cmd: &mut UserCmd, punch: Vec3, engfuncs_addr: u
     };
 
     let server_angles = Vec3::new(
-        (cmd.viewangles.x + punch.x * 2.0).clamp(-89.0, 89.0),
+        (cmd.viewangles.x + punch.x * 2.0).clamp(rage::MIN_AIM_PITCH, rage::MAX_AIM_PITCH),
         cmd.viewangles.y + punch.y * 2.0,
         0.0,
     );
@@ -389,7 +395,7 @@ pub fn run(
 /// Returns the oldest reachable historical world origin for `ent_index` inside `max_ms`.
 pub fn oldest_origin(ent_index: i32, max_ms: f32, now: f32) -> Option<Vec3> {
     let idx = ent_index as usize;
-    if idx == 0 || idx >= MAX_PLAYERS {
+    if idx == 0 || idx >= backtrack::MAX_PLAYERS {
         return None;
     }
     let params = current_params();

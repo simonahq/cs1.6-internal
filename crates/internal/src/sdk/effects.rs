@@ -2,15 +2,15 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::core::offsets::{efx_api as off, model, temp_entity as tent};
+use crate::core::constants::effects;
+use crate::core::offsets::{
+    cl_entity as cl_ent, efx_api as off, entity_state as es, model, temp_entity as tent,
+};
 use crate::sdk::engine::EngineApi;
-use crate::sdk::vec::Vec3;
+use crate::sdk::vector::Vec3;
 use crate::system::memory;
 
-const TRACKED_CAP: usize = 512;
-const SMOKE_MODEL_PATTERNS: [&[u8]; 2] = [b"gas_puff", b"black_smoke"];
-
-static TRACKED: [AtomicUsize; TRACKED_CAP] = [const { AtomicUsize::new(0) }; TRACKED_CAP];
+static TRACKED: [AtomicUsize; effects::TRACKED_CAP] = [const { AtomicUsize::new(0) }; effects::TRACKED_CAP];
 static NEXT_SLOT: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_ALLOC: AtomicUsize = AtomicUsize::new(0);
 static SLOT_ADDR: AtomicUsize = AtomicUsize::new(0);
@@ -25,7 +25,7 @@ unsafe extern "C" fn hooked_alloc_no_model(origin: *const f32) -> *mut u8 {
     let alloc: AllocNoModelFn = unsafe { std::mem::transmute(original) };
     let ptr = unsafe { alloc(origin) };
     if !ptr.is_null() {
-        let idx = NEXT_SLOT.fetch_add(1, Ordering::Relaxed) % TRACKED_CAP;
+        let idx = NEXT_SLOT.fetch_add(1, Ordering::Relaxed) % effects::TRACKED_CAP;
         TRACKED[idx].store(ptr as usize, Ordering::Release);
     }
     ptr
@@ -107,21 +107,48 @@ pub fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 fn is_smoke_model(model_ptr: *const u8) -> bool {
-    if model_ptr.is_null() {
+    if !crate::sdk::engine::is_plausible_entity_ptr(model_ptr) {
         return false;
     }
     let bytes = unsafe { std::slice::from_raw_parts(model_ptr, model::NAME_MAX) };
     let len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     let name = &bytes[..len];
-    SMOKE_MODEL_PATTERNS
+    effects::SMOKE_MODEL_PATTERNS
         .iter()
         .any(|pattern| contains_ascii_ci(name, pattern))
 }
 
-/// Returns the current centers of active gas/black smoke puffs.
-pub fn smoke_cloud_centers(api: EngineApi) -> Vec<Vec3> {
+/// Active smoke puff with its bounding radius read from the live `model_t` / `TEMPENTITY`.
+#[derive(Debug, Clone, Copy)]
+pub struct SmokeCloud {
+    pub center: Vec3,
+    pub radius: f32,
+}
+
+/// Reads a smoke puff's world radius from `model_t::mins/maxs` and `entity_state_t::scale`.
+fn cloud_radius(base: *const u8, model_ptr: *const u8) -> Option<f32> {
+    let mins = unsafe { read_vec3(model_ptr, model::MINS) };
+    let maxs = unsafe { read_vec3(model_ptr, model::MAXS) };
+    let ext = maxs.sub(mins);
+    let half = ext.x.max(ext.y).max(ext.z) * 0.5;
+    if !half.is_finite() || half <= 0.0 || half > effects::CLOUD_MAX_EXTENT {
+        return None;
+    }
+    let ent = unsafe { base.add(tent::ENTITY) };
+    let scale = unsafe { read_f32(ent, cl_ent::CURSTATE + es::SCALE) };
+    let scale = if scale.is_finite() && (effects::CLOUD_MIN_SCALE..=effects::CLOUD_MAX_SCALE).contains(&scale)
+    {
+        scale
+    } else {
+        1.0
+    };
+    Some(half * scale)
+}
+
+/// Returns active gas/black smoke puffs with dimensions read directly from engine memory.
+pub fn smoke_clouds(api: EngineApi) -> Vec<SmokeCloud> {
     let now = api.client_time().unwrap_or(0.0);
-    let mut pointers = Vec::with_capacity(TRACKED_CAP);
+    let mut pointers = Vec::with_capacity(effects::TRACKED_CAP);
     for slot in &TRACKED {
         let ptr = slot.load(Ordering::Acquire);
         if ptr != 0 {
@@ -133,6 +160,9 @@ pub fn smoke_cloud_centers(api: EngineApi) -> Vec<Vec3> {
 
     let mut out = Vec::new();
     for ptr in pointers {
+        if !crate::sdk::engine::is_plausible_entity_ptr(ptr as *const u8) {
+            continue;
+        }
         let base = ptr as *const u8;
         let die = unsafe { read_f32(base, tent::DIE) };
         if now > 0.0 && die < now {
@@ -142,7 +172,18 @@ pub fn smoke_cloud_centers(api: EngineApi) -> Vec<Vec3> {
         if !is_smoke_model(model_ptr) {
             continue;
         }
-        out.push(unsafe { read_vec3(base, tent::ORIGIN) });
+        let Some(radius) = cloud_radius(base, model_ptr) else {
+            continue;
+        };
+        out.push(SmokeCloud {
+            center: unsafe { read_vec3(base, tent::ORIGIN) },
+            radius,
+        });
     }
     out
+}
+
+/// Returns only the centers of active smoke puffs.
+pub fn smoke_cloud_centers(api: EngineApi) -> Vec<Vec3> {
+    smoke_clouds(api).into_iter().map(|c| c.center).collect()
 }

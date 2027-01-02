@@ -6,20 +6,17 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
 
 use crate::config::Config;
+use crate::core::constants::trail;
 use crate::sdk::cl_entity::local_player_origin;
 use crate::sdk::engine::EngineApi;
-use crate::sdk::pmove;
-use crate::sdk::vec::Vec3;
+use crate::sdk::player_move;
+use crate::sdk::vector::Vec3;
 use crate::system::gl;
-
-const MAX_POINTS: usize = 256;
-const MIN_STEP_UNITS: f32 = 3.0;
-const TELEPORT_RESET_UNITS: f32 = 220.0;
 
 static TRAIL_POINTS: OnceLock<Mutex<VecDeque<(Vec3, f32)>>> = OnceLock::new();
 
 fn points() -> &'static Mutex<VecDeque<(Vec3, f32)>> {
-    TRAIL_POINTS.get_or_init(|| Mutex::new(VecDeque::with_capacity(MAX_POINTS)))
+    TRAIL_POINTS.get_or_init(|| Mutex::new(VecDeque::with_capacity(trail::MAX_POINTS)))
 }
 
 #[inline]
@@ -170,8 +167,8 @@ pub fn render_3d(cfg: &Config, engfuncs: usize, pmove_ptr: usize) {
     };
     let now = api.client_time().unwrap_or(0.0);
     let lifetime = cfg.visuals.trail_lifetime.effective_value().max(0.1);
-    let alive =
-        unsafe { pmove::read_state_from_ptr_var(pmove_ptr) }.is_none_or(|s| !s.dead && !s.spectator);
+    let alive = unsafe { player_move::read_state_from_ptr_var(pmove_ptr) }
+        .is_none_or(|s| !s.dead && !s.spectator);
 
     let Ok(mut buf) = points().lock() else {
         return;
@@ -191,16 +188,16 @@ pub fn render_3d(cfg: &Config, engfuncs: usize, pmove_ptr: usize) {
             None => true,
             Some(&(prev, _)) => {
                 let d = foot.sub(prev).length_3d();
-                if d > TELEPORT_RESET_UNITS {
+                if d > trail::TELEPORT_RESET_UNITS {
                     buf.clear();
                     true
                 } else {
-                    d >= MIN_STEP_UNITS
+                    d >= trail::MIN_STEP_UNITS
                 }
             }
         };
         if push {
-            if buf.len() >= MAX_POINTS {
+            if buf.len() >= trail::MAX_POINTS {
                 buf.pop_front();
             }
             buf.push_back((foot, now));

@@ -4,8 +4,8 @@
 use crate::config::Config;
 use crate::features::aimbot::wrap_angle;
 use crate::sdk::buttons;
-use crate::sdk::usercmd::UserCmd;
-use crate::sdk::vec::Vec3;
+use crate::sdk::user_cmd::UserCmd;
+use crate::sdk::vector::Vec3;
 
 /// Computes outgoing `UserCmd` angles with silent recoil compensation.
 #[inline]
@@ -25,5 +25,5 @@ pub fn run(cfg: &Config, cmd: &mut UserCmd, punch: Vec3) {
     }
     let old_yaw = cmd.viewangles.y;
     cmd.viewangles = compensate_cmd_angles(cmd.viewangles, punch);
-    crate::features::nospread::fix_move(cmd, old_yaw, cmd.viewangles.y);
+    crate::features::no_spread::fix_move(cmd, old_yaw, cmd.viewangles.y);
 }

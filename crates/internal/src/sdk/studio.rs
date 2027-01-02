@@ -3,11 +3,11 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::core::offsets::{
-    cl_entity as ent_off, engine_studio_api as esa, entity_state as es_off,
-    latched as latched_off, model as model_off, mouth as mouth_off, player_info as pi_off,
-    studio as st, studio_renderer as sr_off,
+    cl_entity as ent_off, engine_studio_api as esa, entity_state as es_off, latched as latched_off,
+    model as model_off, mouth as mouth_off, player_info as pi_off, studio as st,
+    studio_renderer as sr_off,
 };
-use crate::sdk::vec::Vec3;
+use crate::sdk::vector::Vec3;
 
 static STUDIO_RENDERER_ADDR: AtomicUsize = AtomicUsize::new(0);
 
@@ -201,7 +201,12 @@ pub(crate) fn read_anim_input(
     }
     let mut origin = unsafe { rd_vec3(ent, ent_off::ORIGIN) };
     if origin.x == 0.0 && origin.y == 0.0 && origin.z == 0.0 {
-        origin = unsafe { rd_vec3(ent, ent_off::CURSTATE + crate::core::offsets::entity_state::ORIGIN) };
+        origin = unsafe {
+            rd_vec3(
+                ent,
+                ent_off::CURSTATE + crate::core::offsets::entity_state::ORIGIN,
+            )
+        };
     }
     let movetype = unsafe {
         rd_i32(
@@ -215,8 +220,10 @@ pub(crate) fn read_anim_input(
     } else {
         unsafe { rd_vec3(ent, cs + crate::core::offsets::entity_state::ANGLES) }
     };
-    let controller = unsafe { read_u8_array::<4>(ent, cs + crate::core::offsets::entity_state::CONTROLLER) };
-    let blending = unsafe { read_u8_array::<4>(ent, cs + crate::core::offsets::entity_state::BLENDING) };
+    let controller =
+        unsafe { read_u8_array::<4>(ent, cs + crate::core::offsets::entity_state::CONTROLLER) };
+    let blending =
+        unsafe { read_u8_array::<4>(ent, cs + crate::core::offsets::entity_state::BLENDING) };
     let is_player = unsafe { rd_i32(ent, ent_off::PLAYER) } != 0;
     let (gaitsequence, gaitframe, gait_yaw) = if player_info.is_null() {
         (0i32, 0.0f32, None)
@@ -302,7 +309,12 @@ impl NativeStudioGuard {
             ent,
             player_info,
             ent_index,
-            cl_time: unsafe { renderer.add(sr_off::M_CL_TIME).cast::<f64>().read_unaligned() },
+            cl_time: unsafe {
+                renderer
+                    .add(sr_off::M_CL_TIME)
+                    .cast::<f64>()
+                    .read_unaligned()
+            },
             do_interp: unsafe { rd_i32(renderer, sr_off::M_F_DO_INTERP) },
             cur_ent: unsafe { rd_u32(renderer, sr_off::M_P_CURRENT_ENTITY) as usize },
             render_model: unsafe { rd_u32(renderer, sr_off::M_P_RENDER_MODEL) as usize },
@@ -369,7 +381,9 @@ impl Drop for NativeStudioGuard {
                 .cast::<i32>()
                 .write_unaligned(self.gait_seq);
             *self.ent.add(ent_off::CURSTATE + es_off::BLENDING) = self.blending0;
-            *self.ent.add(ent_off::LATCHED + latched_off::PREVSEQBLENDING) = self.prevseqblending0;
+            *self
+                .ent
+                .add(ent_off::LATCHED + latched_off::PREVSEQBLENDING) = self.prevseqblending0;
             self.ent
                 .add(ent_off::LATCHED + latched_off::SEQUENCETIME)
                 .cast::<f32>()
@@ -411,14 +425,14 @@ unsafe fn native_setup_bones(
     if vptr.is_null() || rot_ptr.is_null() || bone_ptr == 0 || light_ptr == 0 {
         return false;
     }
-    let setup_bones_fn = unsafe {
-        ((vptr as usize + sr_off::VTABLE_SETUP_BONES) as *const usize).read_unaligned()
-    };
+    let setup_bones_fn =
+        unsafe { ((vptr as usize + sr_off::VTABLE_SETUP_BONES) as *const usize).read_unaligned() };
     if setup_bones_fn == 0 {
         return false;
     }
 
-    let _guard = unsafe { NativeStudioGuard::enter(renderer, ent, player_info, ent_index, rot_ptr) };
+    let _guard =
+        unsafe { NativeStudioGuard::enter(renderer, ent, player_info, ent_index, rot_ptr) };
 
     let mut object_angles = input.angles;
     if input.gait_yaw.is_some() && input.movetype != 0 {
@@ -429,7 +443,11 @@ unsafe fn native_setup_bones(
             object_angles.y = if yaw < 0.0 { yaw + 360.0 } else { yaw };
         }
     }
-    let mut object = angle_matrix(&Vec3::new(-object_angles.x, object_angles.y, object_angles.z));
+    let mut object = angle_matrix(&Vec3::new(
+        -object_angles.x,
+        object_angles.y,
+        object_angles.z,
+    ));
     object[0][3] = input.origin.x;
     object[1][3] = input.origin.y;
     object[2][3] = input.origin.z;
@@ -659,7 +677,10 @@ impl HdrView {
         };
         if !view.check(bone_index, view.num_bones * st::BONE_SIZE)
             || !view.check(seq_index, (num_seq as usize).saturating_mul(st::SEQ_SIZE))
-            || !view.check(controller_index, view.num_controllers * st::BONECONTROLLER_SIZE)
+            || !view.check(
+                controller_index,
+                view.num_controllers * st::BONECONTROLLER_SIZE,
+            )
             || !view.check(hitbox_index, view.num_hitboxes * st::HITBOX_SIZE)
         {
             return None;
@@ -813,16 +834,52 @@ fn solve_entity(
             let mut p4 = vec![[0.0f32; 3]; hdr.num_bones];
             let mut q4 = vec![[0.0f32; 4]; hdr.num_bones];
             if let Some(off) = anim_at(a0) {
-                calc_rotations(hdr, &seq, hdr.base.wrapping_add(off) as usize, f, input, &bones, &mut pos, &mut quat)?;
+                calc_rotations(
+                    hdr,
+                    &seq,
+                    hdr.base.wrapping_add(off) as usize,
+                    f,
+                    input,
+                    &bones,
+                    &mut pos,
+                    &mut quat,
+                )?;
             }
             if let Some(off) = anim_at(a1) {
-                calc_rotations(hdr, &seq, hdr.base.wrapping_add(off) as usize, f, input, &bones, &mut s, &mut q)?;
+                calc_rotations(
+                    hdr,
+                    &seq,
+                    hdr.base.wrapping_add(off) as usize,
+                    f,
+                    input,
+                    &bones,
+                    &mut s,
+                    &mut q,
+                )?;
             }
             if let Some(off) = anim_at(a2) {
-                calc_rotations(hdr, &seq, hdr.base.wrapping_add(off) as usize, f, input, &bones, &mut p3, &mut q3)?;
+                calc_rotations(
+                    hdr,
+                    &seq,
+                    hdr.base.wrapping_add(off) as usize,
+                    f,
+                    input,
+                    &bones,
+                    &mut p3,
+                    &mut q3,
+                )?;
             }
             if let Some(off) = anim_at(a3) {
-                calc_rotations(hdr, &seq, hdr.base.wrapping_add(off) as usize, f, input, &bones, &mut p4, &mut q4)?;
+                calc_rotations(
+                    hdr,
+                    &seq,
+                    hdr.base.wrapping_add(off) as usize,
+                    f,
+                    input,
+                    &bones,
+                    &mut p4,
+                    &mut q4,
+                )?;
             }
             let bs = s_val / 255.0;
             let bt = t_val / 255.0;
@@ -870,46 +927,93 @@ fn solve_entity(
             && prevseq.seqgroup == 0
             && hdr.check(prevseq.animindex, hdr.num_bones * st::ANIM_SIZE)
         {
-                let prev_anim = hdr.base.wrapping_add(prevseq.animindex as usize) as usize;
-                let mut p1b = vec![[0.0f32; 3]; hdr.num_bones];
-                let mut q1b = vec![[0.0f32; 4]; hdr.num_bones];
-                calc_rotations(hdr, &prevseq, prev_anim, input.prevframe, input, &bones, &mut p1b, &mut q1b)?;
-                if input.is_player && prevseq.numblends == 9 {
-                    let mut s_val = prevseqblending[0] as f32;
-                    let mut t_val = prevseqblending[1] as f32;
-                    let idxs: [usize; 4] = if s_val <= 127.0 {
-                        s_val *= 2.0;
-                        if t_val <= 127.0 { t_val *= 2.0; [0, 1, 3, 4] }
-                        else { t_val = 2.0 * (t_val - 127.0); [3, 4, 6, 7] }
+            let prev_anim = hdr.base.wrapping_add(prevseq.animindex as usize) as usize;
+            let mut p1b = vec![[0.0f32; 3]; hdr.num_bones];
+            let mut q1b = vec![[0.0f32; 4]; hdr.num_bones];
+            calc_rotations(
+                hdr,
+                &prevseq,
+                prev_anim,
+                input.prevframe,
+                input,
+                &bones,
+                &mut p1b,
+                &mut q1b,
+            )?;
+            if input.is_player && prevseq.numblends == 9 {
+                let mut s_val = prevseqblending[0] as f32;
+                let mut t_val = prevseqblending[1] as f32;
+                let idxs: [usize; 4] = if s_val <= 127.0 {
+                    s_val *= 2.0;
+                    if t_val <= 127.0 {
+                        t_val *= 2.0;
+                        [0, 1, 3, 4]
                     } else {
-                        s_val = 2.0 * (s_val - 127.0);
-                        if t_val <= 127.0 { t_val *= 2.0; [1, 2, 4, 5] }
-                        else { t_val = 2.0 * (t_val - 127.0); [4, 5, 7, 8] }
-                    };
-                    let mut p2 = vec![[0.0f32; 3]; hdr.num_bones];
-                    let mut q2 = vec![[0.0f32; 4]; hdr.num_bones];
-                    let mut p3 = vec![[0.0f32; 3]; hdr.num_bones];
-                    let mut q3 = vec![[0.0f32; 4]; hdr.num_bones];
-                    let mut p4 = vec![[0.0f32; 3]; hdr.num_bones];
-                    let mut q4 = vec![[0.0f32; 4]; hdr.num_bones];
-                    let anim_off = |i: usize| prevseq.animindex as usize + i * hdr.num_bones * st::ANIM_SIZE;
-                    if hdr.check(anim_off(idxs[1]) as i32, hdr.num_bones * st::ANIM_SIZE) {
-                        calc_rotations(hdr, &prevseq, hdr.base.wrapping_add(anim_off(idxs[1])) as usize, input.prevframe, input, &bones, &mut p2, &mut q2)?;
+                        t_val = 2.0 * (t_val - 127.0);
+                        [3, 4, 6, 7]
                     }
-                    if hdr.check(anim_off(idxs[2]) as i32, hdr.num_bones * st::ANIM_SIZE) {
-                        calc_rotations(hdr, &prevseq, hdr.base.wrapping_add(anim_off(idxs[2])) as usize, input.prevframe, input, &bones, &mut p3, &mut q3)?;
+                } else {
+                    s_val = 2.0 * (s_val - 127.0);
+                    if t_val <= 127.0 {
+                        t_val *= 2.0;
+                        [1, 2, 4, 5]
+                    } else {
+                        t_val = 2.0 * (t_val - 127.0);
+                        [4, 5, 7, 8]
                     }
-                    if hdr.check(anim_off(idxs[3]) as i32, hdr.num_bones * st::ANIM_SIZE) {
-                        calc_rotations(hdr, &prevseq, hdr.base.wrapping_add(anim_off(idxs[3])) as usize, input.prevframe, input, &bones, &mut p4, &mut q4)?;
-                    }
-                    let bs = s_val / 255.0;
-                    let bt = t_val / 255.0;
-                    slerp_bones(&mut q1b, &mut p1b, &q2, &p2, bs);
-                    slerp_bones(&mut q3, &mut p3, &q4, &p4, bs);
-                    slerp_bones(&mut q1b, &mut p1b, &q3, &p3, bt);
+                };
+                let mut p2 = vec![[0.0f32; 3]; hdr.num_bones];
+                let mut q2 = vec![[0.0f32; 4]; hdr.num_bones];
+                let mut p3 = vec![[0.0f32; 3]; hdr.num_bones];
+                let mut q3 = vec![[0.0f32; 4]; hdr.num_bones];
+                let mut p4 = vec![[0.0f32; 3]; hdr.num_bones];
+                let mut q4 = vec![[0.0f32; 4]; hdr.num_bones];
+                let anim_off =
+                    |i: usize| prevseq.animindex as usize + i * hdr.num_bones * st::ANIM_SIZE;
+                if hdr.check(anim_off(idxs[1]) as i32, hdr.num_bones * st::ANIM_SIZE) {
+                    calc_rotations(
+                        hdr,
+                        &prevseq,
+                        hdr.base.wrapping_add(anim_off(idxs[1])) as usize,
+                        input.prevframe,
+                        input,
+                        &bones,
+                        &mut p2,
+                        &mut q2,
+                    )?;
                 }
-                let blend = (1.0 - (input.client_time - input.sequencetime) / 0.2).clamp(0.0, 1.0);
-                slerp_bones(&mut quat, &mut pos, &q1b, &p1b, blend);
+                if hdr.check(anim_off(idxs[2]) as i32, hdr.num_bones * st::ANIM_SIZE) {
+                    calc_rotations(
+                        hdr,
+                        &prevseq,
+                        hdr.base.wrapping_add(anim_off(idxs[2])) as usize,
+                        input.prevframe,
+                        input,
+                        &bones,
+                        &mut p3,
+                        &mut q3,
+                    )?;
+                }
+                if hdr.check(anim_off(idxs[3]) as i32, hdr.num_bones * st::ANIM_SIZE) {
+                    calc_rotations(
+                        hdr,
+                        &prevseq,
+                        hdr.base.wrapping_add(anim_off(idxs[3])) as usize,
+                        input.prevframe,
+                        input,
+                        &bones,
+                        &mut p4,
+                        &mut q4,
+                    )?;
+                }
+                let bs = s_val / 255.0;
+                let bt = t_val / 255.0;
+                slerp_bones(&mut q1b, &mut p1b, &q2, &p2, bs);
+                slerp_bones(&mut q3, &mut p3, &q4, &p4, bs);
+                slerp_bones(&mut q1b, &mut p1b, &q3, &p3, bt);
+            }
+            let blend = (1.0 - (input.client_time - input.sequencetime) / 0.2).clamp(0.0, 1.0);
+            slerp_bones(&mut quat, &mut pos, &q1b, &p1b, blend);
         }
 
         // Gait overrides lower-body bones until "Bip01 Spine" whenever player_info exists.
@@ -930,7 +1034,16 @@ fn solve_entity(
                     let mut gp = vec![[0.0f32; 3]; hdr.num_bones];
                     let mut gq = vec![[0.0f32; 4]; hdr.num_bones];
                     let ga = hdr.base.wrapping_add(gaits.animindex as usize) as usize;
-                    calc_rotations(hdr, &gaits, ga, input.gaitframe, input, &bones, &mut gp, &mut gq)?;
+                    calc_rotations(
+                        hdr,
+                        &gaits,
+                        ga,
+                        input.gaitframe,
+                        input,
+                        &bones,
+                        &mut gp,
+                        &mut gq,
+                    )?;
                     let mut copy = true;
                     for i in 0..hdr.num_bones {
                         if bone_name_is(&bones[i].name, b"Bip01 Spine") {
@@ -951,7 +1064,6 @@ fn solve_entity(
         }
         let _ = &s;
     } else {
-        // Rest pose.
         for i in 0..hdr.num_bones {
             let b = &bones[i];
             quat[i] = angle_quaternion([b.value[3], b.value[4], b.value[5]]);
@@ -970,7 +1082,11 @@ fn solve_entity(
             object_angles.y = if yaw < 0.0 { yaw + 360.0 } else { yaw };
         }
     }
-    let rot = angle_matrix(&Vec3::new(-object_angles.x, object_angles.y, object_angles.z));
+    let rot = angle_matrix(&Vec3::new(
+        -object_angles.x,
+        object_angles.y,
+        object_angles.z,
+    ));
     let mut object = rot;
     object[0][3] = input.origin.x;
     object[1][3] = input.origin.y;
@@ -1015,9 +1131,7 @@ fn estimate_frame(seq: &Sequence, input: &AnimInput) -> f32 {
     let dfdt = if input.client_time < input.animtime {
         0.0
     } else {
-        (input.client_time - input.animtime) as f64
-            * input.framerate as f64
-            * seq.fps as f64
+        (input.client_time - input.animtime) as f64 * input.framerate as f64 * seq.fps as f64
     };
     let mut f = if seq.numframes <= 1 {
         0.0
@@ -1054,7 +1168,9 @@ fn calc_bone_adj(
 ) -> [f32; st::MAX_CONTROLLERS] {
     let mut adj = [0.0f32; st::MAX_CONTROLLERS];
     for (j, slot) in adj.iter_mut().enumerate().take(hdr.num_controllers) {
-        let Some(pc) = hdr.controller(j) else { continue };
+        let Some(pc) = hdr.controller(j) else {
+            continue;
+        };
         let i = pc.index;
         let value = if (0..=3).contains(&i) {
             let a = pcontroller1[i as usize] as f32;
@@ -1253,7 +1369,13 @@ fn calc_rotations(
     let frame = f as i32;
     let s = f - frame as f32;
     let dadt = estimate_interpolant(input);
-    let adj = calc_bone_adj(hdr, dadt, &input.controller, &input.prevcontroller, input.mouthopen);
+    let adj = calc_bone_adj(
+        hdr,
+        dadt,
+        &input.controller,
+        &input.prevcontroller,
+        input.mouthopen,
+    );
     let base_off = panim_base.wrapping_sub(hdr.base as usize) as isize;
     if base_off < 0 || base_off as usize > hdr.length {
         return None;
@@ -1302,14 +1424,10 @@ pub fn concat_transforms(in1: &Matrix3x4, in2: &Matrix3x4) -> Matrix3x4 {
     let mut out = [[0.0f32; 4]; 3];
     for r in 0..3 {
         for c in 0..3 {
-            out[r][c] = in1[r][0] * in2[0][c]
-                + in1[r][1] * in2[1][c]
-                + in1[r][2] * in2[2][c];
+            out[r][c] = in1[r][0] * in2[0][c] + in1[r][1] * in2[1][c] + in1[r][2] * in2[2][c];
         }
-        out[r][3] = in1[r][0] * in2[0][3]
-            + in1[r][1] * in2[1][3]
-            + in1[r][2] * in2[2][3]
-            + in1[r][3];
+        out[r][3] =
+            in1[r][0] * in2[0][3] + in1[r][1] * in2[1][3] + in1[r][2] * in2[2][3] + in1[r][3];
     }
     out
 }

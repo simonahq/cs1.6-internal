@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use crate::config::Config;
 use crate::sdk::weapons::WeaponSlot;
-use crate::sdk::{buttons, usercmd::UserCmd};
+use crate::sdk::{buttons, user_cmd::UserCmd};
 
 thread_local! {
     static HELD_LAST_TICK: Cell<bool> = const { Cell::new(false) };

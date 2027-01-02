@@ -8,7 +8,7 @@ use crate::config::Config;
 use crate::core::offsets::Offsets;
 use crate::sdk::cl_entity::{is_local_player_spectating, local_viewmodel_name};
 use crate::sdk::engine::EngineApi;
-use crate::sdk::pmove;
+use crate::sdk::player_move;
 use crate::sdk::screenfade;
 use crate::sdk::weapons::WeaponSlot;
 
@@ -31,7 +31,7 @@ fn holding_sniper(offsets: &Offsets) -> bool {
 }
 
 fn local_alive_player(offsets: &Offsets) -> bool {
-    if let Some(state) = unsafe { pmove::read_state_from_ptr_var(offsets.pmove_ptr_addr) }
+    if let Some(state) = unsafe { player_move::read_state_from_ptr_var(offsets.pmove_ptr_addr) }
         && (state.dead || state.spectator)
     {
         return false;
@@ -46,14 +46,13 @@ fn local_alive_player(offsets: &Offsets) -> bool {
 
 /// Applies per-frame local visual removals (`NoFlash`, `NoScope`).
 pub fn render(ui: &Ui, cfg: &Config, offsets: &Offsets) {
-    if cfg.visuals.no_flash.value {
-        screenfade::clear_flash(offsets.g_screenfade);
+    if cfg.visuals.no_flash.value
+        && let Some(api) = EngineApi::from_addr(offsets.g_engfuncs)
+    {
+        screenfade::clear_flash(api, offsets.g_screenfade);
     }
 
-    if !cfg.visuals.no_scope.value
-        || !local_alive_player(offsets)
-        || !holding_sniper(offsets)
-    {
+    if !cfg.visuals.no_scope.value || !local_alive_player(offsets) || !holding_sniper(offsets) {
         SCOPED_ACTIVE.store(false, Ordering::Relaxed);
         return;
     }

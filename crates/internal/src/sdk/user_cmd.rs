@@ -1,6 +1,6 @@
 //! Standard GoldSrc `usercmd_t` from `usercmd.h` (`#[repr(C)]`, 32-bit ABI).
 
-use crate::sdk::vec::Vec3;
+use crate::sdk::vector::Vec3;
 
 #[repr(C)]
 #[derive(Debug, Default, Clone, Copy)]

@@ -1,6 +1,6 @@
 use std::mem::{offset_of, size_of};
 
-use simona_cs16::core::offsets::studio as st;
+use simona_cs16::core::offsets::studio;
 use simona_cs16::sdk::effects::contains_ascii_ci;
 use simona_cs16::sdk::engine::{MIN_USER_PTR, is_plausible_entity_ptr};
 use simona_cs16::sdk::event_api::PmTrace;
@@ -8,8 +8,8 @@ use simona_cs16::sdk::pattern::{parse_pattern, scan_bytes};
 use simona_cs16::sdk::studio::{
     angle_quaternion, quaternion_matrix, quaternion_slerp, transform_point,
 };
-use simona_cs16::sdk::usercmd::UserCmd;
-use simona_cs16::sdk::vec::Vec3;
+use simona_cs16::sdk::user_cmd::UserCmd;
+use simona_cs16::sdk::vector::Vec3;
 
 #[test]
 fn usercmd_abi_layout() {
@@ -81,18 +81,18 @@ fn hud_player_info_matches_engine_abi() {
 
 #[test]
 fn studio_abi_sizes_match_goldsrc() {
-    assert_eq!(size_of::<st::SeqGroupLayout>(), 104);
-    assert_eq!(st::HDR_SIZE, 244);
-    assert_eq!(st::BONE_SIZE, 112);
-    assert_eq!(st::HITBOX_SIZE, 32);
-    assert_eq!(st::SEQ_SIZE, 176);
-    assert_eq!(st::BONECONTROLLER_SIZE, 24);
-    assert_eq!(st::SEQGROUP_SIZE, 104);
-    assert_eq!(st::ANIM_SIZE, 12);
-    assert_eq!(offset_of!(st::HitboxLayout, bbmax), 20);
-    assert_eq!(offset_of!(st::SequenceLayout, numblends), 120);
-    assert_eq!(offset_of!(st::BoneLayout, scale), 88);
-    assert_eq!(offset_of!(st::HeaderLayout, length), 72);
+    assert_eq!(size_of::<studio::SeqGroupLayout>(), 104);
+    assert_eq!(studio::HDR_SIZE, 244);
+    assert_eq!(studio::BONE_SIZE, 112);
+    assert_eq!(studio::HITBOX_SIZE, 32);
+    assert_eq!(studio::SEQ_SIZE, 176);
+    assert_eq!(studio::BONECONTROLLER_SIZE, 24);
+    assert_eq!(studio::SEQGROUP_SIZE, 104);
+    assert_eq!(studio::ANIM_SIZE, 12);
+    assert_eq!(offset_of!(studio::HitboxLayout, bbmax), 20);
+    assert_eq!(offset_of!(studio::SequenceLayout, numblends), 120);
+    assert_eq!(offset_of!(studio::BoneLayout, scale), 88);
+    assert_eq!(offset_of!(studio::HeaderLayout, length), 72);
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn slerp_endpoints() {
 #[cfg(target_pointer_width = "32")]
 #[test]
 fn solves_synthetic_single_bone_hitbox() {
-    use simona_cs16::core::offsets::{cl_entity as ent_off, model as model_off};
+    use simona_cs16::core::offsets::{cl_entity, model};
     use simona_cs16::sdk::studio::{studio_header_for_entity, world_hitboxes};
 
     let mut data = vec![0u8; 1024];
@@ -136,32 +136,32 @@ fn solves_synthetic_single_bone_hitbox() {
     unsafe {
         let w_i32 = |p: *mut u8, off: usize, v: i32| p.add(off).cast::<i32>().write_unaligned(v);
         let w_u16 = |p: *mut u8, off: usize, v: u16| p.add(off).cast::<u16>().write_unaligned(v);
-        w_i32(base, st::HDR_ID, model_off::IDST);
-        w_i32(base, st::HDR_VERSION, 10);
-        w_i32(base, st::HDR_LENGTH, 1024);
-        w_i32(base, st::HDR_NUMBONES, 1);
-        w_i32(base, st::HDR_BONEINDEX, 244);
-        w_i32(base, st::HDR_NUMSEQ, 1);
-        w_i32(base, st::HDR_SEQINDEX, 356);
-        w_i32(base, st::HDR_NUMHITBOXES, 1);
-        w_i32(base, st::HDR_HITBOXINDEX, 532);
-        w_i32(base, 356 + st::SEQ_NUMFRAMES, 1);
-        w_i32(base, 356 + st::SEQ_NUMBLENDS, 1);
-        w_i32(base, 356 + st::SEQ_ANIMINDEX, 564);
+        w_i32(base, studio::HDR_ID, model::IDST);
+        w_i32(base, studio::HDR_VERSION, 10);
+        w_i32(base, studio::HDR_LENGTH, 1024);
+        w_i32(base, studio::HDR_NUMBONES, 1);
+        w_i32(base, studio::HDR_BONEINDEX, 244);
+        w_i32(base, studio::HDR_NUMSEQ, 1);
+        w_i32(base, studio::HDR_SEQINDEX, 356);
+        w_i32(base, studio::HDR_NUMHITBOXES, 1);
+        w_i32(base, studio::HDR_HITBOXINDEX, 532);
+        w_i32(base, 356 + studio::SEQ_NUMFRAMES, 1);
+        w_i32(base, 356 + studio::SEQ_NUMBLENDS, 1);
+        w_i32(base, 356 + studio::SEQ_ANIMINDEX, 564);
         w_i32(base, 532, 0);
         w_i32(base, 532 + 4, 1);
         for j in 0..3 {
-            base.add(532 + st::HITBOX_BBMIN + j * 4)
+            base.add(532 + studio::HITBOX_BBMIN + j * 4)
                 .cast::<f32>()
                 .write_unaligned(-1.0);
-            base.add(532 + st::HITBOX_BBMAX + j * 4)
+            base.add(532 + studio::HITBOX_BBMAX + j * 4)
                 .cast::<f32>()
                 .write_unaligned(1.0);
         }
-        w_i32(base, 244 + st::BONE_PARENT, -1);
+        w_i32(base, 244 + studio::BONE_PARENT, -1);
         for j in 0..6 {
-            w_i32(base, 244 + st::BONE_CONTROLLER + j * 4, -1);
-            base.add(244 + st::BONE_SCALE + j * 4)
+            w_i32(base, 244 + studio::BONE_CONTROLLER + j * 4, -1);
+            base.add(244 + studio::BONE_SCALE + j * 4)
                 .cast::<f32>()
                 .write_unaligned(1.0);
         }
@@ -170,22 +170,22 @@ fn solves_synthetic_single_bone_hitbox() {
         }
     }
 
-    let mut ent = vec![0u8; ent_off::SIZE];
-    let mut model = vec![0u8; model_off::SIZE];
+    let mut ent = vec![0u8; cl_entity::SIZE];
+    let mut model = vec![0u8; model::SIZE];
     let ep = ent.as_mut_ptr();
     let mp = model.as_mut_ptr();
     unsafe {
-        ep.add(ent_off::MODEL)
+        ep.add(cl_entity::MODEL)
             .cast::<u32>()
             .write_unaligned(mp as u32);
-        mp.add(model_off::TYPE)
+        mp.add(model::TYPE)
             .cast::<i32>()
-            .write_unaligned(model_off::MOD_STUDIO);
-        mp.add(model_off::CACHE_DATA)
+            .write_unaligned(model::MOD_STUDIO);
+        mp.add(model::CACHE_DATA)
             .cast::<u32>()
             .write_unaligned(base as u32);
-        ep.add(ent_off::ORIGIN).cast::<f32>().write_unaligned(100.0);
-        ep.add(ent_off::ORIGIN + 8)
+        ep.add(cl_entity::ORIGIN).cast::<f32>().write_unaligned(100.0);
+        ep.add(cl_entity::ORIGIN + 8)
             .cast::<f32>()
             .write_unaligned(50.0);
     }
@@ -198,4 +198,34 @@ fn solves_synthetic_single_bone_hitbox() {
     assert!((hb.center.y - 0.0).abs() < 0.01);
     assert!((hb.center.z - 50.0).abs() < 0.01);
     assert_eq!(hb.group, 1);
+}
+
+#[test]
+fn flash_percentage_uses_fade_end_and_speed() {
+    let fade = simona_cs16::sdk::engine::ScreenFade {
+        fade_speed: 200.0,
+        fade_end: 10.0,
+        fade_reset: 0.0,
+        fader: 255,
+        fadeg: 255,
+        fadeb: 255,
+        fadealpha: 255,
+        ..Default::default()
+    };
+    assert!(
+        (simona_cs16::sdk::screenfade::flash_percentage_from_fade(fade, 9.5) - 39.22).abs() < 0.1
+    );
+    assert!(
+        (simona_cs16::sdk::screenfade::flash_percentage_from_fade(fade, 9.0) - 78.43).abs() < 0.1
+    );
+    assert_eq!(
+        simona_cs16::sdk::screenfade::flash_percentage_from_fade(fade, 10.5),
+        0.0
+    );
+
+    let colored = simona_cs16::sdk::engine::ScreenFade { fader: 0, ..fade };
+    assert_eq!(
+        simona_cs16::sdk::screenfade::flash_percentage_from_fade(colored, 9.5),
+        0.0
+    );
 }

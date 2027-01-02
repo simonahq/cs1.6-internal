@@ -176,7 +176,7 @@ dependencies = [
 [[package]]
 name = "simona-ui"
 version = "0.1.0"
-source = "git+https://github.com/simonahq/simona-ui#47de37fcad20ed82f0ea59c76f5d48bbaa608bde"
+source = "git+https://github.com/simonahq/simona-ui#613b207d9befc961db10b40ddb216139a4d73808"
 dependencies = [
  "imgui",
  "tiny-skia",

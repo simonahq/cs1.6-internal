@@ -1,10 +1,10 @@
 pub mod calc_refdef;
 pub mod create_move;
-pub mod netchan;
+pub mod netchan_can_packet;
 pub mod post_run_cmd;
 pub mod render;
 pub mod set_fov;
-pub mod sound;
+pub mod start_dynamic_sound;
 pub mod studio;
-pub mod thirdperson;
-pub mod transparent;
+pub mod is_third_person;
+pub mod draw_transparent_triangles;

@@ -82,6 +82,8 @@ impl RageUi {
                     ("Auto Scope".into(), p.auto_scope),
                     ("Dormant Aim".into(), p.dormant_aim),
                     ("Team Check".into(), p.team_check),
+                    ("Smoke Check".into(), p.smoke_check),
+                    ("Flash Check".into(), p.flash_check),
                 ],
             ),
             hitboxes: MultiBoolSetting::new(
@@ -137,6 +139,8 @@ impl RageUi {
             p.auto_scope,
             p.dormant_aim,
             p.team_check,
+            p.smoke_check,
+            p.flash_check,
         ]) {
             item.1 = v;
         }
@@ -172,6 +176,8 @@ impl RageUi {
         p.auto_scope = self.options.items.get(4).map(|i| i.1).unwrap_or(true);
         p.dormant_aim = self.options.items.get(5).map(|i| i.1).unwrap_or(false);
         p.team_check = self.options.items.get(6).map(|i| i.1).unwrap_or(true);
+        p.smoke_check = self.options.items.get(7).map(|i| i.1).unwrap_or(true);
+        p.flash_check = self.options.items.get(8).map(|i| i.1).unwrap_or(true);
         p.head = self.hitboxes.items.first().map(|i| i.1).unwrap_or(false);
         p.chest = self.hitboxes.items.get(1).map(|i| i.1).unwrap_or(false);
         p.stomach = self.hitboxes.items.get(2).map(|i| i.1).unwrap_or(false);
@@ -191,7 +197,12 @@ impl RageUi {
             self.popup = None;
         } else {
             let [x, y] = spawn_at_cursor(ui, DEFAULT_POPUP_WIDTH, est_h);
-            let win_id = self.id_base + if kind == RagePopupKind::Multipoints { 20 } else { 21 };
+            let win_id = self.id_base
+                + if kind == RagePopupKind::Multipoints {
+                    20
+                } else {
+                    21
+                };
             let win = SettingsWindow::new(
                 Element::new(ElementId(win_id), x, y, DEFAULT_POPUP_WIDTH, 0.0),
                 ElementId(1),
@@ -393,11 +404,6 @@ impl AntiAimUi {
         cfg.manual_right.value = self.manual_right.value;
         cfg.manual_right.bind = self.manual_right.bind;
 
-        // Conditional mode-specific sliders:
-        // 1=Backward -> Yaw Offset
-        // 2=Jitter   -> Yaw Offset + Range
-        // 3=Spin     -> Speed
-        // 4=Sway     -> Yaw Offset + Range + Speed
         let show_offset = matches!(cfg.yaw_mode, 1 | 2 | 4);
         let show_range = matches!(cfg.yaw_mode, 2 | 4);
         let show_speed = matches!(cfg.yaw_mode, 3 | 4);

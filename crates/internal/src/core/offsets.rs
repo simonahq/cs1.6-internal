@@ -35,6 +35,7 @@ pub mod entity_state {
     pub const ANGLES: usize = 0x01C;
     pub const SEQUENCE: usize = 0x02C;
     pub const FRAME: usize = 0x030;
+    pub const SCALE: usize = 0x040;
     pub const RENDERMODE: usize = 0x048;
     pub const RENDERAMT: usize = 0x04C;
     pub const RENDERCOLOR: usize = 0x050;
@@ -89,13 +90,20 @@ pub mod engine {
     pub const SET_CROSSHAIR: usize = 0x34;
     pub const GET_CVAR_FLOAT: usize = 0x3C;
     pub const GET_PLAYER_INFO: usize = 0x54;
+    pub const ANGLE_VECTORS: usize = 0x60;
     pub const GET_VIEW_ANGLES: usize = 0x88;
     pub const SET_VIEW_ANGLES: usize = 0x8C;
     pub const GET_MAX_CLIENTS: usize = 0x90;
+    pub const GET_CLIENT_MAXSPEED: usize = 0xB8;
     pub const GET_LOCAL_PLAYER: usize = 0xCC;
     pub const GET_VIEW_MODEL: usize = 0xD0;
     pub const GET_ENTITY_BY_INDEX: usize = 0xD4;
     pub const GET_CLIENT_TIME: usize = 0xD8;
+    pub const PM_TRACE_LINE: usize = 0xEC;
+    pub const RANDOM_FLOAT: usize = 0x10C;
+    pub const RANDOM_LONG: usize = 0x110;
+    pub const GET_CVAR_POINTER: usize = 0x120;
+    pub const GET_SCREEN_FADE: usize = 0x12C;
     pub const PTRI_API: usize = 0x148;
     pub const PEFX_API: usize = 0x14C;
     pub const EVENT_API: usize = 0x150;
@@ -107,6 +115,58 @@ pub mod engine {
     pub const SET_FILTER_BRIGHTNESS: usize = 0x1B8;
     pub const CVAR_SET: usize = 0x1E4;
     pub const TRI_WORLD_TO_SCREEN: usize = 0x30;
+}
+
+/// Verified 32-bit `cvar_s` field offsets (`engine/CDLL_INT2.H` / `cvar.h`).
+pub mod cvar {
+    pub const VALUE: usize = 0x0C;
+}
+
+/// Bullet types from `weapons.h` (`BULLET_PLAYER_*`) plus engine texture material codes
+/// from `pm_materials.h` (`CHAR_TEX_*`).
+pub mod ballistics {
+    pub const BULLET_PLAYER_9MM: i32 = 1;
+    pub const BULLET_PLAYER_MP5: i32 = 2;
+    pub const BULLET_PLAYER_357: i32 = 3;
+    pub const BULLET_PLAYER_BUCKSHOT: i32 = 4;
+    pub const BULLET_PLAYER_45ACP: i32 = 9;
+    pub const BULLET_PLAYER_338MAG: i32 = 10;
+    pub const BULLET_PLAYER_762MM: i32 = 11;
+    pub const BULLET_PLAYER_556MM: i32 = 12;
+    pub const BULLET_PLAYER_50AE: i32 = 13;
+    pub const BULLET_PLAYER_57MM: i32 = 14;
+    pub const BULLET_PLAYER_357SIG: i32 = 15;
+
+    pub const CHAR_TEX_CONCRETE: u8 = b'C';
+    pub const CHAR_TEX_METAL: u8 = b'M';
+    pub const CHAR_TEX_DIRT: u8 = b'D';
+    pub const CHAR_TEX_VENT: u8 = b'V';
+    pub const CHAR_TEX_GRATE: u8 = b'G';
+    pub const CHAR_TEX_TILE: u8 = b'T';
+    pub const CHAR_TEX_SLOSH: u8 = b'S';
+    pub const CHAR_TEX_WOOD: u8 = b'W';
+    pub const CHAR_TEX_COMPUTER: u8 = b'P';
+    pub const CHAR_TEX_GLASS: u8 = b'Y';
+    pub const CHAR_TEX_FLESH: u8 = b'F';
+
+    /// GoldSrc `CBasePlayer::TraceAttack` hitgroup multipliers (`hl/hitbox.h`).
+    pub const HITGROUP_HEAD: i32 = 1;
+    pub const HITGROUP_CHEST: i32 = 2;
+    pub const HITGROUP_STOMACH: i32 = 3;
+    pub const HITGROUP_LEFTARM: i32 = 4;
+    pub const HITGROUP_RIGHTARM: i32 = 5;
+    pub const HITGROUP_LEFTLEG: i32 = 6;
+    pub const HITGROUP_RIGHTLEG: i32 = 7;
+
+    pub const HEAD_MULTIPLIER: f32 = 4.0;
+    pub const STOMACH_MULTIPLIER: f32 = 1.25;
+    pub const LIMB_MULTIPLIER: f32 = 0.75;
+    pub const DEFAULT_MULTIPLIER: f32 = 1.0;
+
+    pub const RANGE_DIVISOR: f32 = 500.0;
+    pub const PEN_POWER_STEP: f32 = 42.0;
+    pub const PEN_DISTANCE_FALLOFF: f32 = 0.75;
+    pub const DEFAULT_DAMAGE_MODIFIER: f32 = 0.5;
 }
 
 /// Verified `net_api_s` and `net_status_s` 32-bit offsets.
@@ -180,12 +240,19 @@ pub mod studio_renderer {
     pub const M_N_PLAYER_GAIT_SEQUENCES: usize = 0x40B0;
 }
 
-/// Verified `event_api_t` slots in CS 1.6 `hw.so`.
+/// Verified `event_api_t` slots in CS 1.6 `hw.so` / `hw.dll` (`common/event_api.h`).
 pub mod event_api {
     pub const FIND_MODEL_INDEX: usize = 0x0C;
     pub const LOCAL_PLAYER_VIEWHEIGHT: usize = 0x18;
+    pub const INDEX_FROM_TRACE: usize = 0x20;
+    pub const GET_PHYSENT: usize = 0x24;
+    pub const SET_UP_PLAYER_PREDICTION: usize = 0x28;
+    pub const PUSH_PM_STATES: usize = 0x2C;
+    pub const POP_PM_STATES: usize = 0x30;
+    pub const SET_SOLID_PLAYERS: usize = 0x34;
     pub const SET_TRACE_HULL: usize = 0x38;
     pub const PLAYER_TRACE: usize = 0x3C;
+    pub const TRACE_TEXTURE: usize = 0x4C;
 }
 
 /// Verified `efx_api_t` slots in CS 1.6 `hw.so` / `hw.dll`.
@@ -200,11 +267,21 @@ pub mod trace {
     pub const PM_STUDIO_BOX: i32 = 2;
     pub const PM_GLASS_IGNORE: i32 = 4;
     pub const PM_WORLD_ONLY: i32 = 8;
+
+    pub const HULL_POINT: i32 = 2;
+    pub const HULL_DUCK: i32 = 1;
+    pub const HULL_STAND: i32 = 0;
+    pub const NO_IGNORE_ENT: i32 = -1;
+    pub const MAX_TRACE_DIST: f32 = 8192.0;
 }
+
+pub const MAX_CLIENTS: i32 = 64;
 
 /// Verified `TEMPENTITY` and `model_t` fields from `CL_TempEntAllocNoModel`/`CL_TempEntAllocHigh`.
 pub mod temp_entity {
     pub const DIE: usize = 0x04;
+    pub const FRAME_MAX: usize = 0x08;
+    pub const ENTITY: usize = 0x44;
     pub const ORIGIN: usize = 0xB8C;
     pub const MODEL: usize = 0xBD8;
 }
@@ -401,6 +478,9 @@ pub mod studio_interface {
 
 /// Verified GoldSrc engine `screenfade_t` global layout and fade flags.
 pub mod screenfade {
+    pub const FADE_SPEED: usize = 0x00;
+    pub const FADE_END: usize = 0x04;
+    pub const FADE_TOTAL_END: usize = 0x08;
     pub const FADE_RESET: usize = 0x0C;
     pub const FADER: usize = 0x10;
     pub const FADEG: usize = 0x11;

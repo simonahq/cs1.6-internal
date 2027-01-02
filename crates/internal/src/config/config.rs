@@ -640,6 +640,8 @@ pub struct WeaponRageProfile {
     pub auto_scope: bool,
     pub dormant_aim: bool,
     pub team_check: bool,
+    pub smoke_check: bool,
+    pub flash_check: bool,
     pub head: bool,
     pub chest: bool,
     pub stomach: bool,
@@ -665,6 +667,8 @@ impl Default for WeaponRageProfile {
             auto_scope: true,
             dormant_aim: false,
             team_check: true,
+            smoke_check: true,
+            flash_check: true,
             head: true,
             chest: true,
             stomach: true,
@@ -844,7 +848,11 @@ impl Config {
         push_bool(&mut out, "Triggerbot", &self.trigger.enabled);
         push_bool(&mut out, "Rage Master", &self.rage.master);
         push_bool(&mut out, "Ragebot", &global_rage.enabled);
-        push_bool(&mut out, "Min Dmg Override", &global_rage.min_damage_override);
+        push_bool(
+            &mut out,
+            "Min Dmg Override",
+            &global_rage.min_damage_override,
+        );
         push_bool(&mut out, "Anti-Aim", &self.antiaim.enabled);
         push_bool(&mut out, "Manual Left", &self.antiaim.manual_left);
         push_bool(&mut out, "Manual Right", &self.antiaim.manual_right);

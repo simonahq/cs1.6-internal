@@ -2,7 +2,7 @@
 //! (disabling the 0.2s `prevsequence` transition blend and syncing latched blending/controllers)
 //! without altering interpolated `ent->origin` / `ent->angles`.
 
-use crate::core::offsets::{cl_entity as ent_off, entity_state as es, latched};
+use crate::core::offsets::{cl_entity, entity_state, latched};
 
 pub struct AnimRestore {
     ent: usize,
@@ -23,32 +23,32 @@ impl Drop for AnimRestore {
         unsafe {
             write_f32(
                 base,
-                ent_off::LATCHED + latched::PREVANIMTIME,
+                cl_entity::LATCHED + latched::PREVANIMTIME,
                 self.old_prevanimtime,
             );
             write_f32(
                 base,
-                ent_off::LATCHED + latched::SEQUENCETIME,
+                cl_entity::LATCHED + latched::SEQUENCETIME,
                 self.old_sequencetime,
             );
             write_i32(
                 base,
-                ent_off::LATCHED + latched::PREVSEQUENCE,
+                cl_entity::LATCHED + latched::PREVSEQUENCE,
                 self.old_prevsequence,
             );
             write_f32(
                 base,
-                ent_off::LATCHED + latched::PREVFRAME,
+                cl_entity::LATCHED + latched::PREVFRAME,
                 self.old_prevframe,
             );
             write_bytes(
                 base,
-                ent_off::LATCHED + latched::PREVCONTROLLER,
+                cl_entity::LATCHED + latched::PREVCONTROLLER,
                 &self.old_prevcontroller,
             );
             write_bytes(
                 base,
-                ent_off::LATCHED + latched::PREVBLENDING,
+                cl_entity::LATCHED + latched::PREVBLENDING,
                 &self.old_prevblending,
             );
         }
@@ -93,14 +93,14 @@ pub fn apply(ent: *mut u8, client_time: f32) -> Option<AnimRestore> {
     if ent.is_null() {
         return None;
     }
-    let cs = ent_off::CURSTATE;
-    let lb = ent_off::LATCHED;
+    let cs = cl_entity::CURSTATE;
+    let lb = cl_entity::LATCHED;
 
-    let cs_seq = unsafe { read_i32(ent, cs + es::SEQUENCE) };
-    let cs_frame = unsafe { read_f32(ent, cs + es::FRAME) };
-    let cs_animtime = unsafe { read_f32(ent, cs + es::ANIMTIME) };
-    let cs_controller: [u8; 4] = unsafe { read_bytes(ent, cs + es::CONTROLLER) };
-    let cs_blending: [u8; 2] = unsafe { read_bytes(ent, cs + es::BLENDING) };
+    let cs_seq = unsafe { read_i32(ent, cs + entity_state::SEQUENCE) };
+    let cs_frame = unsafe { read_f32(ent, cs + entity_state::FRAME) };
+    let cs_animtime = unsafe { read_f32(ent, cs + entity_state::ANIMTIME) };
+    let cs_controller: [u8; 4] = unsafe { read_bytes(ent, cs + entity_state::CONTROLLER) };
+    let cs_blending: [u8; 2] = unsafe { read_bytes(ent, cs + entity_state::BLENDING) };
 
     let restore = AnimRestore {
         ent: ent as usize,

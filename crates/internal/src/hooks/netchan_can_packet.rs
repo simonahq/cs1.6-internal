@@ -4,12 +4,11 @@
 use std::ffi::{c_int, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
+use crate::core::constants::netchan;
 use crate::core::offsets::Offsets;
 use crate::system::memory::InlineDetour;
 
 type NetchanCanPacketFn = unsafe extern "C" fn(chan: *mut c_void) -> c_int;
-
-const MAX_CONSECUTIVE_CHOKES: u32 = 16;
 
 static HOOK_ACTIVE: AtomicBool = AtomicBool::new(false);
 static SHOULD_CHOKE: AtomicBool = AtomicBool::new(false);
@@ -29,9 +28,10 @@ pub fn set_choke(choke: bool) {
 unsafe extern "C" fn hooked_netchan_can_packet(chan: *mut c_void) -> c_int {
     let cls_chan = CLS_NETCHAN_ADDR.load(Ordering::Acquire);
     let is_client_chan = cls_chan == 0 || (chan as usize) == cls_chan;
-    if is_client_chan && HOOK_ACTIVE.load(Ordering::Acquire) && SHOULD_CHOKE.load(Ordering::Acquire) {
+    if is_client_chan && HOOK_ACTIVE.load(Ordering::Acquire) && SHOULD_CHOKE.load(Ordering::Acquire)
+    {
         let count = CHOKE_WATCHDOG.fetch_add(1, Ordering::AcqRel) + 1;
-        if count <= MAX_CONSECUTIVE_CHOKES {
+        if count <= netchan::MAX_CONSECUTIVE_CHOKES {
             return 0;
         }
         // Fail-safe: release choke if CreateMove stopped updating during join/load.

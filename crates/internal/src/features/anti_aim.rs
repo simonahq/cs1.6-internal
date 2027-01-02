@@ -5,16 +5,15 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::config::Config;
+use crate::core::constants::movement;
 use crate::core::silent_angles::{AnglePriority, SilentAngles};
 use crate::features::aimbot::{angles_to_point, wrap_angle};
 use crate::sdk::buttons;
 use crate::sdk::cl_entity::{collect_players, local_player_eye};
 use crate::sdk::engine::EngineApi;
-use crate::sdk::usercmd::UserCmd;
-use crate::sdk::vec::Vec3;
+use crate::sdk::user_cmd::UserCmd;
+use crate::sdk::vector::Vec3;
 use crate::sdk::weapons::WeaponSlot;
-
-const MOVETYPE_WALK: i32 = 3;
 
 thread_local! {
     static TICK_PHASE: Cell<u32> = const { Cell::new(0) };
@@ -50,11 +49,17 @@ pub fn compute_angles(
 ) -> Vec3 {
     let flip = (tick & 1) == 0;
     let pitch = match pitch_mode {
-        1 => 89.0,                            // Down
-        2 => -89.0,                           // Up
-        3 => 0.0,                             // Zero
-        4 => if flip { 89.0 } else { -89.0 }, // Jitter
-        _ => base_pitch,                      // Off
+        1 => 89.0,  // Down
+        2 => -89.0, // Up
+        3 => 0.0,   // Zero
+        4 => {
+            if flip {
+                89.0
+            } else {
+                -89.0
+            }
+        } // Jitter
+        _ => base_pitch, // Off
     };
 
     let yaw = if manual_left {
@@ -73,7 +78,7 @@ pub fn compute_angles(
                 let sway = (time * spin_speed * 0.45).sin() * jitter_range;
                 base_yaw + 180.0 + yaw_offset + sway
             } // Sway
-            _ => base_yaw, // Off
+            _ => base_yaw,                      // Off
         }
     };
 
@@ -116,12 +121,15 @@ pub fn run(
     let aa = &cfg.antiaim;
     if !cfg.rage.master.value
         || !aa.enabled.value
-        || (aa.pitch_mode == 0 && aa.yaw_mode == 0 && !aa.manual_left.value && !aa.manual_right.value)
+        || (aa.pitch_mode == 0
+            && aa.yaw_mode == 0
+            && !aa.manual_left.value
+            && !aa.manual_right.value)
     {
         LAST_AA_PITCH_BITS.store(f32::NAN.to_bits(), Ordering::Release);
         return;
     }
-    if movetype != MOVETYPE_WALK
+    if movetype != movement::MOVETYPE_WALK
         || (cmd.buttons & (buttons::IN_USE | buttons::IN_ATTACK)) != 0
         || weapon.is_none()
     {

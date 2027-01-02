@@ -65,25 +65,24 @@ fn ensure_hooks_installed(offsets: &Offsets) {
     if offsets.studio_interface != 0 {
         let _ = crate::hooks::studio::install(offsets);
     }
-    // Inline detours are attempted once after `client` is loaded.
     if offsets.cl_create_move == 0 || HOOKS_TRIED.swap(true, Ordering::AcqRel) {
         return;
     }
     let _ = crate::hooks::create_move::install(offsets);
     if offsets.s_start_dynamic_sound != 0 {
-        let _ = crate::hooks::sound::install(offsets);
+        let _ = crate::hooks::start_dynamic_sound::install(offsets);
     }
     if offsets.v_calc_refdef != 0 {
         let _ = crate::hooks::calc_refdef::install(offsets);
     }
     if offsets.cl_is_third_person != 0 {
-        let _ = crate::hooks::thirdperson::install(offsets);
+        let _ = crate::hooks::is_third_person::install(offsets);
     }
     if offsets.hud_draw_transparent_triangles != 0 {
-        let _ = crate::hooks::transparent::install(offsets);
+        let _ = crate::hooks::draw_transparent_triangles::install(offsets);
     }
     if offsets.netchan_can_packet != 0 {
-        let _ = crate::hooks::netchan::install(offsets);
+        let _ = crate::hooks::netchan_can_packet::install(offsets);
     }
     if offsets.hud_post_run_cmd != 0 {
         let _ = crate::hooks::post_run_cmd::install(offsets);
@@ -147,11 +146,10 @@ pub fn render_frame(width: f32, height: f32, dt: f32) {
 #[allow(clippy::too_many_arguments)]
 pub fn on_create_move(
     frametime: f32,
-    cmd: &mut crate::sdk::usercmd::UserCmd,
-    state: crate::sdk::pmove::PlayerMoveState,
+    cmd: &mut crate::sdk::user_cmd::UserCmd,
+    state: crate::sdk::player_move::PlayerMoveState,
     engfuncs_addr: usize,
     extra_info_addr: usize,
-    screenfade_addr: usize,
     studio_iface_addr: usize,
 ) {
     let cfg = config_snapshot();
@@ -162,7 +160,6 @@ pub fn on_create_move(
         state,
         engfuncs_addr,
         extra_info_addr,
-        screenfade_addr,
         studio_iface_addr,
     );
 }
@@ -250,11 +247,11 @@ pub fn shutdown() {
     });
     crate::hooks::set_fov::uninstall();
     crate::hooks::post_run_cmd::uninstall();
-    crate::hooks::netchan::uninstall();
-    crate::hooks::transparent::uninstall();
-    crate::hooks::thirdperson::uninstall();
+    crate::hooks::netchan_can_packet::uninstall();
+    crate::hooks::draw_transparent_triangles::uninstall();
+    crate::hooks::is_third_person::uninstall();
     crate::hooks::calc_refdef::uninstall();
-    crate::hooks::sound::uninstall();
+    crate::hooks::start_dynamic_sound::uninstall();
     crate::hooks::studio::uninstall();
     crate::sdk::studio::set_studio_renderer(0);
     crate::hooks::create_move::uninstall();

@@ -12,8 +12,8 @@ use crate::sdk::effects;
 use crate::sdk::engine::EngineApi;
 use crate::sdk::event_api::EventApi;
 use crate::sdk::screenfade;
-use crate::sdk::usercmd::UserCmd;
-use crate::sdk::vec::Vec3;
+use crate::sdk::user_cmd::UserCmd;
+use crate::sdk::vector::Vec3;
 use crate::sdk::weapons::WeaponSlot;
 
 thread_local! {
@@ -31,7 +31,6 @@ pub fn run(
     punch: Vec3,
     engfuncs_addr: usize,
     extra_info_addr: usize,
-    screenfade_addr: usize,
     studio_iface_addr: usize,
     hud_fov_addr: usize,
 ) -> bool {
@@ -55,7 +54,10 @@ pub fn run(
         return false;
     }
 
-    if trig.only_scoped && slot.is_sniper() && !crate::hooks::post_run_cmd::is_local_scoped(hud_fov_addr) {
+    if trig.only_scoped
+        && slot.is_sniper()
+        && !crate::hooks::post_run_cmd::is_local_scoped(hud_fov_addr)
+    {
         ACQUIRED_AT.with(|c| c.set(None));
         return false;
     }
@@ -66,14 +68,13 @@ pub fn run(
         flash: trig.flash_check,
         team: trig.team_check,
     };
-    if checks.flash && screenfade::is_local_player_flashed(screenfade_addr) {
-        ACQUIRED_AT.with(|c| c.set(None));
-        return false;
-    }
-
     let Some(api) = EngineApi::from_addr(engfuncs_addr) else {
         return false;
     };
+    if checks.flash && screenfade::flash_percentage(api) > screenfade::FLASH_CHECK_PERCENT {
+        ACQUIRED_AT.with(|c| c.set(None));
+        return false;
+    }
     let _ = effects::install(api);
     if eye.length_3d() <= 1.0 {
         return false;
@@ -93,7 +94,7 @@ pub fn run(
     let event_api = EventApi::from_engine(api);
     let players = collect_players(api, extra_info_addr, studio_iface_addr);
     let smoke_clouds = if checks.smoke {
-        effects::smoke_cloud_centers(api)
+        effects::smoke_clouds(api)
     } else {
         Vec::new()
     };

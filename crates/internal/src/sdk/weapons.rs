@@ -1,4 +1,6 @@
-//! CS 1.6 firearm slots for per-weapon Aimbot and RCS configuration.
+//! CS 1.6 firearm slots, live weapon state offsets, and per-weapon configuration.
+
+use crate::core::offsets::ballistics;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(usize)]
@@ -172,65 +174,76 @@ impl WeaponSlot {
         matches!(self, Self::Awp | Self::Scout | Self::G3sg1 | Self::Sg550)
     }
 
-    /// Returns authentic CS 1.6 weapon ballistics (base damage, range modifier, wall penetration).
+    /// Fallback CS 1.6 weapon ballistics used when live weapon state cannot be read from memory.
+    /// `pen_power` / `pen_distance` come from the `BULLET_PLAYER_*` entry for the weapon.
     pub const fn ballistics(self) -> WeaponBallistics {
         match self {
-            Self::Ak47 => WeaponBallistics::new(36.0, 0.98, 2, 39.0, 5000.0, 8192.0),
-            Self::M4a1 => WeaponBallistics::new(32.0, 0.97, 2, 35.0, 4000.0, 8192.0),
-            Self::Awp => WeaponBallistics::new(115.0, 0.99, 3, 45.0, 8000.0, 8192.0),
-            Self::Deagle => WeaponBallistics::new(54.0, 0.81, 2, 30.0, 1000.0, 4096.0),
-            Self::Usp => WeaponBallistics::new(34.0, 0.79, 1, 15.0, 500.0, 4096.0),
-            Self::Glock => WeaponBallistics::new(25.0, 0.75, 1, 21.0, 800.0, 4096.0),
-            Self::Famas => WeaponBallistics::new(30.0, 0.96, 2, 35.0, 4000.0, 8192.0),
-            Self::Galil => WeaponBallistics::new(30.0, 0.98, 2, 35.0, 4000.0, 8192.0),
-            Self::Aug => WeaponBallistics::new(32.0, 0.96, 2, 35.0, 4000.0, 8192.0),
-            Self::Sg552 => WeaponBallistics::new(33.0, 0.955, 2, 35.0, 4000.0, 8192.0),
-            Self::Scout => WeaponBallistics::new(75.0, 0.98, 3, 39.0, 5000.0, 8192.0),
-            Self::Mp5 => WeaponBallistics::new(26.0, 0.84, 1, 21.0, 800.0, 4096.0),
-            Self::P90 => WeaponBallistics::new(21.0, 0.885, 1, 30.0, 2000.0, 4096.0),
-            Self::Ump45 => WeaponBallistics::new(30.0, 0.82, 1, 15.0, 500.0, 4096.0),
-            Self::Mac10 => WeaponBallistics::new(29.0, 0.82, 1, 15.0, 500.0, 4096.0),
-            Self::Tmp => WeaponBallistics::new(20.0, 0.85, 1, 21.0, 800.0, 4096.0),
-            Self::M3 | Self::Xm1014 => WeaponBallistics::new(22.0, 0.70, 0, 0.0, 0.0, 3048.0),
-            Self::M249 => WeaponBallistics::new(32.0, 0.97, 2, 35.0, 4000.0, 8192.0),
-            Self::P228 => WeaponBallistics::new(32.0, 0.80, 1, 25.0, 800.0, 4096.0),
-            Self::FiveSeven => WeaponBallistics::new(20.0, 0.885, 1, 30.0, 2000.0, 4096.0),
-            Self::Elite => WeaponBallistics::new(24.0, 0.75, 1, 21.0, 800.0, 4096.0),
-            Self::G3sg1 => WeaponBallistics::new(80.0, 0.98, 3, 39.0, 5000.0, 8192.0),
-            Self::Sg550 => WeaponBallistics::new(70.0, 0.98, 2, 35.0, 4000.0, 8192.0),
-            Self::Global => WeaponBallistics::new(32.0, 0.95, 2, 35.0, 4000.0, 8192.0),
+            Self::Ak47 => WeaponBallistics::new(36.0, 0.98, 2, ballistics::BULLET_PLAYER_762MM),
+            Self::M4a1 => WeaponBallistics::new(32.0, 0.97, 2, ballistics::BULLET_PLAYER_556MM),
+            Self::Awp => WeaponBallistics::new(115.0, 0.99, 3, ballistics::BULLET_PLAYER_338MAG),
+            Self::Deagle => WeaponBallistics::new(54.0, 0.81, 2, ballistics::BULLET_PLAYER_50AE),
+            Self::Usp => WeaponBallistics::new(34.0, 0.79, 1, ballistics::BULLET_PLAYER_45ACP),
+            Self::Glock => WeaponBallistics::new(25.0, 0.75, 1, ballistics::BULLET_PLAYER_9MM),
+            Self::Famas => WeaponBallistics::new(30.0, 0.96, 2, ballistics::BULLET_PLAYER_556MM),
+            Self::Galil => WeaponBallistics::new(30.0, 0.98, 2, ballistics::BULLET_PLAYER_556MM),
+            Self::Aug => WeaponBallistics::new(32.0, 0.96, 2, ballistics::BULLET_PLAYER_556MM),
+            Self::Sg552 => WeaponBallistics::new(33.0, 0.955, 2, ballistics::BULLET_PLAYER_556MM),
+            Self::Scout => WeaponBallistics::new(75.0, 0.98, 3, ballistics::BULLET_PLAYER_762MM),
+            Self::Mp5 => WeaponBallistics::new(26.0, 0.84, 1, ballistics::BULLET_PLAYER_MP5),
+            Self::P90 => WeaponBallistics::new(21.0, 0.885, 1, ballistics::BULLET_PLAYER_57MM),
+            Self::Ump45 => WeaponBallistics::new(30.0, 0.82, 1, ballistics::BULLET_PLAYER_45ACP),
+            Self::Mac10 => WeaponBallistics::new(29.0, 0.82, 1, ballistics::BULLET_PLAYER_45ACP),
+            Self::Tmp => WeaponBallistics::new(20.0, 0.85, 1, ballistics::BULLET_PLAYER_9MM),
+            Self::M3 | Self::Xm1014 => WeaponBallistics::new(22.0, 0.70, 0, 0),
+            Self::M249 => WeaponBallistics::new(32.0, 0.97, 2, ballistics::BULLET_PLAYER_556MM),
+            Self::P228 => WeaponBallistics::new(32.0, 0.80, 1, ballistics::BULLET_PLAYER_357SIG),
+            Self::FiveSeven => WeaponBallistics::new(20.0, 0.885, 1, ballistics::BULLET_PLAYER_57MM),
+            Self::Elite => WeaponBallistics::new(24.0, 0.75, 1, ballistics::BULLET_PLAYER_9MM),
+            Self::G3sg1 => WeaponBallistics::new(80.0, 0.98, 3, ballistics::BULLET_PLAYER_762MM),
+            Self::Sg550 => WeaponBallistics::new(70.0, 0.98, 2, ballistics::BULLET_PLAYER_556MM),
+            Self::Global => WeaponBallistics::new(32.0, 0.95, 2, ballistics::BULLET_PLAYER_556MM),
         }
     }
 }
 
-/// CS 1.6 firearm ballistic constants used by AutoWall damage prediction.
+/// CS 1.6 firearm ballistic state (mirrors `CBasePlayerWeapon`'s damage/penetration fields).
 #[derive(Debug, Clone, Copy)]
 pub struct WeaponBallistics {
     pub damage: f32,
     pub range_modifier: f32,
     pub penetration: i32,
-    pub pen_power: f32,
-    pub pen_distance: f32,
-    pub max_range: f32,
+    pub bullet_type: i32,
 }
 
 impl WeaponBallistics {
-    pub const fn new(
-        damage: f32,
-        range_modifier: f32,
-        penetration: i32,
-        pen_power: f32,
-        pen_distance: f32,
-        max_range: f32,
-    ) -> Self {
+    pub const fn new(damage: f32, range_modifier: f32, penetration: i32, bullet_type: i32) -> Self {
         Self {
             damage,
             range_modifier,
             penetration,
-            pen_power,
-            pen_distance,
-            max_range,
+            bullet_type,
         }
+    }
+
+    /// Resolves penetration power and distance from `BULLET_PLAYER_*` (GoldSrc `FireBullets`).
+    pub const fn bullet_penetration(self) -> (f32, f32) {
+        match self.bullet_type {
+            ballistics::BULLET_PLAYER_9MM | ballistics::BULLET_PLAYER_MP5 | ballistics::BULLET_PLAYER_357SIG => {
+                (21.0, 800.0)
+            }
+            ballistics::BULLET_PLAYER_45ACP => (15.0, 500.0),
+            ballistics::BULLET_PLAYER_50AE => (30.0, 1000.0),
+            ballistics::BULLET_PLAYER_762MM => (39.0, 5000.0),
+            ballistics::BULLET_PLAYER_556MM => (35.0, 4000.0),
+            ballistics::BULLET_PLAYER_338MAG => (45.0, 8000.0),
+            ballistics::BULLET_PLAYER_57MM => (30.0, 2000.0),
+            _ => (0.0, 0.0),
+        }
+    }
+
+    /// Maximum trace distance for this bullet type.
+    pub const fn max_range(self) -> f32 {
+        self.bullet_penetration().1.max(4096.0)
     }
 }
 
@@ -238,9 +251,9 @@ impl WeaponBallistics {
 #[inline]
 pub const fn hitgroup_damage_multiplier(group: i32) -> f32 {
     match group {
-        1 => 4.0,
-        3 => 1.25,
-        6 | 7 => 0.75,
-        _ => 1.0,
+        ballistics::HITGROUP_HEAD => ballistics::HEAD_MULTIPLIER,
+        ballistics::HITGROUP_STOMACH => ballistics::STOMACH_MULTIPLIER,
+        ballistics::HITGROUP_LEFTLEG | ballistics::HITGROUP_RIGHTLEG => ballistics::LIMB_MULTIPLIER,
+        _ => ballistics::DEFAULT_MULTIPLIER,
     }
 }

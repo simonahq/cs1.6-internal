@@ -1,14 +1,15 @@
 //! Shared targeting, hitbox filtering, visibility/smoke/flash checks, and ray–AABB intersection
 //! reused by Aimbot, Silent Aim, Triggerbot, and Ragebot.
 
-use crate::core::offsets::trace;
+use crate::core::constants::targeting;
+use crate::core::offsets::{ballistics, trace};
 use crate::sdk::cl_entity::PlayerSnapshot;
+use crate::sdk::effects::SmokeCloud;
 use crate::sdk::event_api::EventApi;
 use crate::sdk::studio::Matrix3x4;
-use crate::sdk::vec::Vec3;
+use crate::sdk::vector::Vec3;
 
-pub const SMOKE_PUFF_RADIUS: f32 = 52.0;
-pub const WALL_CLEAR_FRACTION: f32 = 0.98;
+pub use crate::core::constants::targeting::WALL_CLEAR_FRACTION;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HitboxMask {
@@ -27,10 +28,10 @@ impl HitboxMask {
     #[inline]
     pub const fn matches_group(&self, group: i32) -> bool {
         match group {
-            1 => self.head,
-            2 => self.chest,
-            3 => self.stomach,
-            6 | 7 => self.legs,
+            ballistics::HITGROUP_HEAD => self.head,
+            ballistics::HITGROUP_CHEST => self.chest,
+            ballistics::HITGROUP_STOMACH => self.stomach,
+            ballistics::HITGROUP_LEFTLEG | ballistics::HITGROUP_RIGHTLEG => self.legs,
             _ => false,
         }
     }
@@ -73,7 +74,7 @@ impl TargetBox {
 pub fn segment_hits_sphere(start: Vec3, end: Vec3, center: Vec3, radius: f32) -> bool {
     let segment = end.sub(start);
     let len_sq = segment.dot(segment);
-    let t = if len_sq <= 1e-6 {
+    let t = if len_sq <= targeting::MIN_STEP_EPS {
         0.0
     } else {
         (center.sub(start).dot(segment) / len_sq).clamp(0.0, 1.0)
@@ -94,7 +95,7 @@ pub fn ray_hits_aabb(origin: Vec3, dir: Vec3, mins: Vec3, maxs: Vec3) -> Option<
         (origin.y, dir.y, mins.y, maxs.y),
         (origin.z, dir.z, mins.z, maxs.z),
     ] {
-        if d.abs() < 1e-6 {
+        if d.abs() < targeting::MIN_STEP_EPS {
             if o < lo || o > hi {
                 return None;
             }
@@ -130,7 +131,7 @@ pub fn ray_hits_obb(
     let (d, e, f) = (m[1][0], m[1][1], m[1][2]);
     let (g, h, i) = (m[2][0], m[2][1], m[2][2]);
     let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-    if det.abs() < 1e-6 {
+    if det.abs() < targeting::MIN_STEP_EPS {
         return None;
     }
     let inv_det = 1.0 / det;
@@ -151,11 +152,7 @@ pub fn ray_hits_obb(
             (a * e - b * d) * inv_det,
         ],
     ];
-    let rel = Vec3::new(
-        origin.x - m[0][3],
-        origin.y - m[1][3],
-        origin.z - m[2][3],
-    );
+    let rel = Vec3::new(origin.x - m[0][3], origin.y - m[1][3], origin.z - m[2][3]);
     let local_origin = Vec3::new(
         inv[0][0] * rel.x + inv[0][1] * rel.y + inv[0][2] * rel.z,
         inv[1][0] * rel.x + inv[1][1] * rel.y + inv[1][2] * rel.z,
@@ -220,20 +217,21 @@ pub fn collect_target_boxes(player: &PlayerSnapshot, mask: HitboxMask) -> Vec<Ta
     fallback
 }
 
-/// Checks wall line-of-sight (with point hull `2`) and smoke occlusion for `eye -> point`.
+/// Checks wall line-of-sight (with point hull) and memory-derived smoke occlusion for `eye -> point`.
 pub fn is_point_clear(
     eye: Vec3,
     point: Vec3,
     checks: TargetChecks,
     event_api: Option<EventApi>,
-    smoke_clouds: &[Vec3],
+    smoke_clouds: &[SmokeCloud],
 ) -> bool {
     if checks.wall {
         let Some(ev) = event_api else {
             return false;
         };
-        ev.set_trace_hull(2);
-        let Some(tr) = ev.player_trace(eye, point, trace::PM_WORLD_ONLY, -1) else {
+        ev.set_trace_hull(trace::HULL_POINT);
+        let Some(tr) = ev.player_trace(eye, point, trace::PM_WORLD_ONLY, trace::NO_IGNORE_ENT)
+        else {
             return false;
         };
         if tr.startsolid != 0 || tr.fraction < WALL_CLEAR_FRACTION {
@@ -243,5 +241,5 @@ pub fn is_point_clear(
     !(checks.smoke
         && smoke_clouds
             .iter()
-            .any(|cloud| segment_hits_sphere(eye, point, *cloud, SMOKE_PUFF_RADIUS)))
+            .any(|cloud| segment_hits_sphere(eye, point, cloud.center, cloud.radius)))
 }

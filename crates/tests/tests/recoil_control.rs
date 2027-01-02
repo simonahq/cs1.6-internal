@@ -1,8 +1,8 @@
 use simona_cs16::config::config::RcsConfig;
-use simona_cs16::features::rcs::{self, compensate_punch};
-use simona_cs16::sdk::vec::Vec3;
+use simona_cs16::features::recoil_control::{self, compensate_punch};
+use simona_cs16::sdk::vector::Vec3;
 use simona_cs16::sdk::weapons::WeaponSlot;
-use simona_cs16::sdk::{buttons, usercmd::UserCmd};
+use simona_cs16::sdk::{buttons, user_cmd::UserCmd};
 
 #[test]
 fn compensates_punch_delta_by_goldsrc_2x_scale() {
@@ -30,16 +30,16 @@ fn semi_auto_release_returns_crosshair_instead_of_dragging_down() {
     };
 
     // Shot 1 (Deagle kick): punch = -3.0 -> pulls down to +6.0.
-    rcs::run(&cfg, &mut cmd, Vec3::new(-3.0, 0.0, 0.0), None);
+    recoil_control::run(&cfg, &mut cmd, Vec3::new(-3.0, 0.0, 0.0), None);
     assert!((cmd.viewangles.x - 6.0).abs() < 0.01);
 
     // Release attack (or Auto Pistol off-tick): punch decays -3.0 -> -1.5 -> 0.0.
     // Must decay back toward 0.0 instead of resetting prev_punch.
     cmd.buttons = 0;
-    rcs::run(&cfg, &mut cmd, Vec3::new(-1.5, 0.0, 0.0), None);
+    recoil_control::run(&cfg, &mut cmd, Vec3::new(-1.5, 0.0, 0.0), None);
     assert!((cmd.viewangles.x - 3.0).abs() < 0.01);
 
-    rcs::run(&cfg, &mut cmd, Vec3::new(0.0, 0.0, 0.0), None);
+    recoil_control::run(&cfg, &mut cmd, Vec3::new(0.0, 0.0, 0.0), None);
     assert!(cmd.viewangles.x.abs() < 0.01);
 }
 

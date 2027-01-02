@@ -9,10 +9,10 @@ use crate::core::offsets::Offsets;
 use crate::sdk::cl_entity::{is_local_player_spectating, local_player_eye, local_viewmodel_name};
 use crate::sdk::engine::EngineApi;
 use crate::sdk::event_api::EventApi;
-use crate::sdk::pmove::{self, PlayerMoveState};
-use crate::sdk::vec::Vec3;
+use crate::sdk::player_move::{self, PlayerMoveState};
+use crate::sdk::vector::Vec3;
 use crate::sdk::weapons::WeaponSlot;
-use crate::sdk::{buttons, usercmd::UserCmd};
+use crate::sdk::{buttons, user_cmd::UserCmd};
 use crate::system::memory::InlineDetour;
 
 thread_local! {
@@ -26,13 +26,11 @@ static DETOUR: InlineDetour = InlineDetour::new();
 static PMOVE_PTR_ADDR: AtomicUsize = AtomicUsize::new(0);
 static ENG_FUNCS_ADDR: AtomicUsize = AtomicUsize::new(0);
 static EXTRA_INFO_ADDR: AtomicUsize = AtomicUsize::new(0);
-static SCREENFADE_ADDR: AtomicUsize = AtomicUsize::new(0);
 static ENGINE_STUDIO_ADDR: AtomicUsize = AtomicUsize::new(0);
 static HUD_FOV_ADDR: AtomicUsize = AtomicUsize::new(0);
 
 fn apply_menu_angle_lock(cfg: &Config, cmd: &mut UserCmd, api: Option<EngineApi>) {
     if cfg.menu_open {
-        // Block attack inputs and freeze viewangles while the menu is open.
         cmd.buttons &= !(buttons::IN_ATTACK | buttons::IN_ATTACK2);
         let locked = MENU_LOCKED_ANGLES.with(|cell| match cell.get() {
             Some(ang) => ang,
@@ -61,7 +59,7 @@ fn run_movement_features(
 ) {
     let need_ground_height = cfg.movement.double_duck.value
         || (cfg.movement.jumpbug.value
-            && (state.flags & crate::sdk::consts::FL_ONGROUND) == 0
+            && (state.flags & crate::sdk::constants::FL_ONGROUND) == 0
             && state.fall_velocity > 0.0);
     let ground_height = if need_ground_height {
         let ev = api.and_then(EventApi::from_engine);
@@ -70,10 +68,10 @@ fn run_movement_features(
         None
     };
 
-    crate::features::bhop::run(cfg, cmd, state.flags);
+    crate::features::bunny_hop::run(cfg, cmd, state.flags);
     crate::features::double_duck::run(cfg, cmd, state.flags, ground_height);
-    crate::features::fastrun::run(cfg, cmd, state.flags, speed_2d, state.fall_velocity);
-    crate::features::airstrafer::run(
+    crate::features::fast_run::run(cfg, cmd, state.flags, speed_2d, state.fall_velocity);
+    crate::features::air_strafer::run(
         cfg,
         cmd,
         state.flags,
@@ -83,7 +81,7 @@ fn run_movement_features(
         state.maxspeed,
         state.client_maxspeed,
     );
-    crate::features::jumpbug::run(
+    crate::features::jump_bug::run(
         cfg,
         cmd,
         state.flags,
@@ -104,7 +102,6 @@ fn run_combat_features(
     api: Option<EngineApi>,
     engfuncs_addr: usize,
     extra_info_addr: usize,
-    screenfade_addr: usize,
     studio_iface_addr: usize,
 ) {
     let mut silent = crate::core::silent_angles::SilentAngles::begin(cmd.viewangles);
@@ -158,7 +155,7 @@ fn run_combat_features(
             studio_iface_addr,
             hud_fov,
         );
-        crate::features::antiaim::run(
+        crate::features::anti_aim::run(
             cfg,
             cmd,
             &mut silent,
@@ -177,7 +174,6 @@ fn run_combat_features(
             punch,
             engfuncs_addr,
             extra_info_addr,
-            screenfade_addr,
             studio_iface_addr,
             hud_fov,
         );
@@ -196,24 +192,23 @@ fn run_combat_features(
             aim_bt,
             engfuncs_addr,
             extra_info_addr,
-            screenfade_addr,
             studio_iface_addr,
         );
         if !aimed && !cfg.combat.no_recoil.value {
-            crate::features::rcs::run(&profile.rcs, cmd, punch, api);
+            crate::features::recoil_control::run(&profile.rcs, cmd, punch, api);
             silent.sync_real_angles(cmd.viewangles);
         } else {
-            crate::features::rcs::sync_punch(punch);
+            crate::features::recoil_control::sync_punch(punch);
         }
     }
 
     if !rage_active {
-        crate::features::autopistol::run(cfg, cmd, weapon);
+        crate::features::auto_pistol::run(cfg, cmd, weapon);
     }
     silent.apply(cmd);
     if !rage_fired {
-        crate::features::norecoil::run(cfg, cmd, punch);
-        crate::features::nospread::run(
+        crate::features::no_recoil::run(cfg, cmd, punch);
+        crate::features::no_spread::run(
             cfg,
             cmd,
             weapon,
@@ -226,7 +221,7 @@ fn run_combat_features(
         );
     }
     crate::features::backtrack::apply_lerp(cfg, cmd, punch, engfuncs_addr);
-    crate::features::fakelag::run(
+    crate::features::fake_lag::run(
         cfg,
         cmd,
         state.origin,
@@ -260,22 +255,21 @@ pub fn on_create_move_state(
     state: PlayerMoveState,
     engfuncs_addr: usize,
     extra_info_addr: usize,
-    screenfade_addr: usize,
     studio_iface_addr: usize,
 ) {
     let api = EngineApi::from_addr(engfuncs_addr);
     apply_menu_angle_lock(cfg, cmd, api);
 
     if state.dead || state.spectator {
-        crate::features::rcs::reset();
-        crate::hooks::netchan::set_choke(false);
+        crate::features::recoil_control::reset();
+        crate::hooks::netchan_can_packet::set_choke(false);
         return;
     }
     if let Some(engine) = api
         && is_local_player_spectating(engine, extra_info_addr)
     {
-        crate::features::rcs::reset();
-        crate::hooks::netchan::set_choke(false);
+        crate::features::recoil_control::reset();
+        crate::hooks::netchan_can_packet::set_choke(false);
         return;
     }
 
@@ -290,7 +284,6 @@ pub fn on_create_move_state(
         api,
         engfuncs_addr,
         extra_info_addr,
-        screenfade_addr,
         studio_iface_addr,
     );
 }
@@ -303,7 +296,6 @@ pub fn on_create_move(
     flags: i32,
     engfuncs_addr: usize,
     extra_info_addr: usize,
-    screenfade_addr: usize,
     studio_iface_addr: usize,
 ) {
     on_create_move_state(
@@ -316,7 +308,6 @@ pub fn on_create_move(
         },
         engfuncs_addr,
         extra_info_addr,
-        screenfade_addr,
         studio_iface_addr,
     );
 }
@@ -329,15 +320,14 @@ unsafe extern "C" fn hooked_cl_create_move(frametime: f32, cmd: *mut UserCmd, ac
     }
 
     if !HOOK_ACTIVE.load(Ordering::Acquire) || active == 0 || cmd.is_null() {
-        crate::hooks::netchan::set_choke(false);
+        crate::hooks::netchan_can_packet::set_choke(false);
         return;
     }
 
     let pmove_var = PMOVE_PTR_ADDR.load(Ordering::Acquire);
-    if let Some(state) = unsafe { pmove::read_state_from_ptr_var(pmove_var) } {
+    if let Some(state) = unsafe { player_move::read_state_from_ptr_var(pmove_var) } {
         let engfuncs = ENG_FUNCS_ADDR.load(Ordering::Acquire);
         let extra_info = EXTRA_INFO_ADDR.load(Ordering::Acquire);
-        let screenfade = SCREENFADE_ADDR.load(Ordering::Acquire);
         let studio_iface = ENGINE_STUDIO_ADDR.load(Ordering::Acquire);
         crate::core::runtime::on_create_move(
             frametime,
@@ -345,11 +335,10 @@ unsafe extern "C" fn hooked_cl_create_move(frametime: f32, cmd: *mut UserCmd, ac
             state,
             engfuncs,
             extra_info,
-            screenfade,
             studio_iface,
         );
     } else {
-        crate::hooks::netchan::set_choke(false);
+        crate::hooks::netchan_can_packet::set_choke(false);
     }
 }
 
@@ -367,7 +356,6 @@ pub fn install(offsets: &Offsets) -> bool {
     PMOVE_PTR_ADDR.store(offsets.pmove_ptr_addr, Ordering::Release);
     ENG_FUNCS_ADDR.store(offsets.g_engfuncs, Ordering::Release);
     EXTRA_INFO_ADDR.store(offsets.g_player_extra_info, Ordering::Release);
-    SCREENFADE_ADDR.store(offsets.g_screenfade, Ordering::Release);
     ENGINE_STUDIO_ADDR.store(offsets.engine_studio_interface, Ordering::Release);
     HUD_FOV_ADDR.store(offsets.g_hud_fov, Ordering::Release);
     if !unsafe { DETOUR.install(target, hooked_cl_create_move as *const () as usize) } {
@@ -388,7 +376,6 @@ pub fn uninstall() {
     PMOVE_PTR_ADDR.store(0, Ordering::Release);
     ENG_FUNCS_ADDR.store(0, Ordering::Release);
     EXTRA_INFO_ADDR.store(0, Ordering::Release);
-    SCREENFADE_ADDR.store(0, Ordering::Release);
     ENGINE_STUDIO_ADDR.store(0, Ordering::Release);
     HUD_FOV_ADDR.store(0, Ordering::Release);
 }

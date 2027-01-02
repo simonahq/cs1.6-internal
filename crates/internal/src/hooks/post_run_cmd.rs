@@ -3,7 +3,7 @@
 use std::ffi::{c_int, c_void};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 
-use crate::core::offsets::{Offsets, local_state as ls};
+use crate::core::offsets::{Offsets, local_state};
 use crate::system::memory::InlineDetour;
 
 type HudPostRunCmdFn = unsafe extern "C" fn(
@@ -99,29 +99,29 @@ unsafe extern "C" fn hooked_hud_post_run_cmd(
 
     if HOOK_ACTIVE.load(Ordering::Acquire) && runfuncs != 0 && !to.is_null() {
         let base = to.cast::<u8>();
-        let client_fov = unsafe { base.add(ls::CLIENT_FOV).cast::<f32>().read_unaligned() };
+        let client_fov = unsafe { base.add(local_state::CLIENT_FOV).cast::<f32>().read_unaligned() };
         LAST_CLIENT_FOV_BITS.store(client_fov.to_bits(), Ordering::Release);
         let next_attack = unsafe {
-            base.add(ls::CLIENT_NEXT_ATTACK)
+            base.add(local_state::CLIENT_NEXT_ATTACK)
                 .cast::<f32>()
                 .read_unaligned()
         };
         LAST_NEXT_ATTACK_BITS.store(next_attack.to_bits(), Ordering::Release);
-        let wid = unsafe { base.add(ls::CLIENT_WEAPON_ID).cast::<i32>().read_unaligned() };
-        if wid > 0 && (wid as usize) < ls::MAX_WEAPONS {
-            let wbase = ls::WEAPONDATA + (wid as usize) * ls::WEAPONDATA_STRIDE;
+        let wid = unsafe { base.add(local_state::CLIENT_WEAPON_ID).cast::<i32>().read_unaligned() };
+        if wid > 0 && (wid as usize) < local_state::MAX_WEAPONS {
+            let wbase = local_state::WEAPONDATA + (wid as usize) * local_state::WEAPONDATA_STRIDE;
             let clip = unsafe {
-                base.add(wbase + ls::WEAPON_CLIP)
+                base.add(wbase + local_state::WEAPON_CLIP)
                     .cast::<i32>()
                     .read_unaligned()
             };
             let npa = unsafe {
-                base.add(wbase + ls::WEAPON_NEXT_PRIMARY_ATTACK)
+                base.add(wbase + local_state::WEAPON_NEXT_PRIMARY_ATTACK)
                     .cast::<f32>()
                     .read_unaligned()
             };
             let in_reload = unsafe {
-                base.add(wbase + ls::WEAPON_IN_RELOAD)
+                base.add(wbase + local_state::WEAPON_IN_RELOAD)
                     .cast::<i32>()
                     .read_unaligned()
             } != 0;

@@ -29,8 +29,6 @@ static EVENT_WATCH_ACTIVE: AtomicBool = AtomicBool::new(false);
 static DELETE_WAS_DOWN: AtomicBool = AtomicBool::new(false);
 static MENU_WAS_OPEN: AtomicBool = AtomicBool::new(false);
 
-// Track the latest cursor / relative-mouse state requested by the game so we can
-// cleanly restore it the exact frame the overlay menu closes.
 static PENDING_WHEEL_X: AtomicI32 = AtomicI32::new(0);
 static PENDING_WHEEL_Y: AtomicI32 = AtomicI32::new(0);
 static GAME_WANTS_CURSOR: AtomicI32 = AtomicI32::new(-1);
@@ -96,7 +94,6 @@ fn capture_game_cursor_state() {
 }
 
 fn sync_input_and_cursor(window: *mut c_void, vp_w: f32, vp_h: f32) {
-    // 1. Poll Delete key directly via SDL_GetKeyboardState (works regardless of event loop).
     let kb_addr = REAL_SDL_GET_KB.lock().map(|g| *g).unwrap_or(0);
     if kb_addr != 0 {
         let get_kb: SdlGetKeyboardStateFn = unsafe { std::mem::transmute(kb_addr) };
@@ -114,13 +111,9 @@ fn sync_input_and_cursor(window: *mut c_void, vp_w: f32, vp_h: f32) {
     let menu_open = crate::core::runtime::is_menu_open();
     let was_open = MENU_WAS_OPEN.swap(menu_open, Ordering::Relaxed);
 
-    // 2. Transition handling: capture game state on open, restore exact state on close.
     if menu_open && !was_open {
         capture_game_cursor_state();
-        // Hide OS cursor while menu is open (ImGui draws its own software cursor cleanly).
         apply_cursor_state(0, 0);
-        // Seed the keyboard snapshot with keys already held so opening the menu does not
-        // synthesize fresh key-down events (which would hijack bind capture/navigation).
         if kb_addr != 0 {
             let get_kb: SdlGetKeyboardStateFn = unsafe { std::mem::transmute(kb_addr) };
             let mut numkeys: c_int = 0;
@@ -138,26 +131,29 @@ fn sync_input_and_cursor(window: *mut c_void, vp_w: f32, vp_h: f32) {
         let restore_cur = GAME_WANTS_CURSOR.load(Ordering::Relaxed);
         let restore_rel = GAME_WANTS_REL_MOUSE.load(Ordering::Relaxed);
         apply_cursor_state(restore_cur, restore_rel);
-        for btn in 0..=4 {
+        for btn in 0..=2 {
             crate::core::runtime::set_mouse_button(btn, false);
         }
         PENDING_WHEEL_X.store(0, Ordering::Relaxed);
         PENDING_WHEEL_Y.store(0, Ordering::Relaxed);
     }
 
-    // 3. Feed scaled mouse coordinates, wheel delta & button state into ImGui when open.
-    if menu_open {
-        let wx = PENDING_WHEEL_X.swap(0, Ordering::AcqRel);
-        let wy = PENDING_WHEEL_Y.swap(0, Ordering::AcqRel);
-        if wx != 0 || wy != 0 {
-            crate::core::runtime::set_mouse_wheel(wx as f32 / 1000.0, wy as f32 / 1000.0);
-        }
-        let mouse_addr = REAL_SDL_GET_MOUSE.lock().map(|g| *g).unwrap_or(0);
-        if mouse_addr != 0 {
-            let get_mouse: SdlGetMouseStateFn = unsafe { std::mem::transmute(mouse_addr) };
-            let mut mx: c_int = 0;
-            let mut my: c_int = 0;
-            let buttons = unsafe { get_mouse(&mut mx, &mut my) };
+    let mouse_addr = REAL_SDL_GET_MOUSE.lock().map(|g| *g).unwrap_or(0);
+    if mouse_addr != 0 {
+        let get_mouse: SdlGetMouseStateFn = unsafe { std::mem::transmute(mouse_addr) };
+        let mut mx: c_int = 0;
+        let mut my: c_int = 0;
+        let buttons = unsafe { get_mouse(&mut mx, &mut my) };
+
+        crate::core::runtime::set_mouse_button(3, (buttons & 8) != 0);
+        crate::core::runtime::set_mouse_button(4, (buttons & 16) != 0);
+
+        if menu_open {
+            let wx = PENDING_WHEEL_X.swap(0, Ordering::AcqRel);
+            let wy = PENDING_WHEEL_Y.swap(0, Ordering::AcqRel);
+            if wx != 0 || wy != 0 {
+                crate::core::runtime::set_mouse_wheel(wx as f32 / 1000.0, wy as f32 / 1000.0);
+            }
 
             let (mut sx, mut sy) = (1.0_f32, 1.0_f32);
             let ws_addr = REAL_SDL_GET_WIN_SIZE.lock().map(|g| *g).unwrap_or(0);
@@ -176,12 +172,9 @@ fn sync_input_and_cursor(window: *mut c_void, vp_w: f32, vp_h: f32) {
             crate::core::runtime::set_mouse_button(0, (buttons & 1) != 0);
             crate::core::runtime::set_mouse_button(2, (buttons & 2) != 0);
             crate::core::runtime::set_mouse_button(1, (buttons & 4) != 0);
-            crate::core::runtime::set_mouse_button(3, (buttons & 8) != 0);
-            crate::core::runtime::set_mouse_button(4, (buttons & 16) != 0);
         }
     }
 
-    // 4. Poll keyboard state every frame so global keybinds work even when the menu is closed.
     let kb_addr = REAL_SDL_GET_KB.lock().map(|g| *g).unwrap_or(0);
     if kb_addr != 0 {
         let get_kb: SdlGetKeyboardStateFn = unsafe { std::mem::transmute(kb_addr) };
@@ -239,7 +232,9 @@ unsafe extern "C" fn hooked_sdl_gl_swap_window(window: *mut c_void) {
 }
 
 unsafe extern "C" fn sdl_event_watch_cb(_userdata: *mut c_void, event: *mut SdlEvent) -> c_int {
-    if !HOOKS_ACTIVE.load(Ordering::Acquire) || event.is_null() || !crate::core::runtime::is_menu_open()
+    if !HOOKS_ACTIVE.load(Ordering::Acquire)
+        || event.is_null()
+        || !crate::core::runtime::is_menu_open()
     {
         return 1;
     }
@@ -271,10 +266,7 @@ unsafe extern "C" fn hooked_sdl_poll_event(event: *mut SdlEvent) -> c_int {
 }
 
 unsafe extern "C" fn hooked_sdl_wait_event_timeout(event: *mut SdlEvent, timeout: c_int) -> c_int {
-    let addr = REAL_SDL_WAIT_EVENT_TIMEOUT
-        .lock()
-        .map(|g| *g)
-        .unwrap_or(0);
+    let addr = REAL_SDL_WAIT_EVENT_TIMEOUT.lock().map(|g| *g).unwrap_or(0);
     if addr == 0 {
         return 0;
     }
@@ -302,7 +294,6 @@ unsafe extern "C" fn hooked_sdl_get_mouse_state(x: *mut c_int, y: *mut c_int) ->
     let real: SdlGetMouseStateFn = unsafe { std::mem::transmute(addr) };
     let buttons = unsafe { real(x, y) };
     if HOOKS_ACTIVE.load(Ordering::Acquire) && crate::core::runtime::is_menu_open() {
-        // Hide mouse clicks from the game while the overlay menu is open.
         return 0;
     }
     buttons
@@ -329,7 +320,6 @@ unsafe extern "C" fn hooked_sdl_get_rel_mouse_state(x: *mut c_int, y: *mut c_int
 
 unsafe extern "C" fn hooked_sdl_warp_mouse_in_window(window: *mut c_void, x: c_int, y: c_int) {
     if HOOKS_ACTIVE.load(Ordering::Acquire) && crate::core::runtime::is_menu_open() {
-        // Prevent the game from snapping the cursor back to center while using the menu.
         return;
     }
     let addr = REAL_SDL_WARP_MOUSE.lock().map(|g| *g).unwrap_or(0);
@@ -469,7 +459,6 @@ pub fn uninstall_hooks() {
         }
     }
 
-    // Restore original cursor / relative-mouse mode before removing patches.
     let restore_cur = GAME_WANTS_CURSOR.load(Ordering::Relaxed);
     let restore_rel = GAME_WANTS_REL_MOUSE.load(Ordering::Relaxed);
     apply_cursor_state(restore_cur, restore_rel);
@@ -478,7 +467,6 @@ pub fn uninstall_hooks() {
     restore_all_patches();
 }
 
-// Auto-activate on shared library load (`dlopen` or `LD_PRELOAD`).
 extern "C" fn on_library_load() {
     let _ = crate::core::runtime::init();
 }

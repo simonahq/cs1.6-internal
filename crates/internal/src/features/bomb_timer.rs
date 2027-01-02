@@ -4,10 +4,7 @@
 
 use std::sync::{Mutex, OnceLock};
 
-const DEFAULT_C4_DURATION: f32 = 45.0;
-const MIN_CVAR_DURATION: f32 = 10.0;
-const MAX_CVAR_DURATION: f32 = 90.0;
-const POST_DETONATION_GRACE_SECS: f32 = 1.5;
+use crate::core::constants::bomb_timer;
 
 #[derive(Clone, Copy)]
 struct BombState {
@@ -23,7 +20,7 @@ impl Default for BombState {
         Self {
             active: false,
             planted_at: 0.0,
-            duration: DEFAULT_C4_DURATION,
+            duration: bomb_timer::DEFAULT_C4_DURATION,
             last_poll_at: 0.0,
             calibrated: false,
         }
@@ -38,7 +35,8 @@ fn state() -> &'static Mutex<BombState> {
 
 #[inline]
 fn valid_cvar_duration(cvar_timer: Option<f32>) -> Option<f32> {
-    cvar_timer.filter(|v| v.is_finite() && (MIN_CVAR_DURATION..=MAX_CVAR_DURATION).contains(v))
+    cvar_timer
+        .filter(|v| v.is_finite() && (bomb_timer::MIN_CVAR_DURATION..=bomb_timer::MAX_CVAR_DURATION).contains(v))
 }
 
 #[inline]
@@ -67,12 +65,12 @@ pub fn on_sound(sample: &str, now: f32, cvar_timer: Option<f32>) {
 
     if lower.contains("c4_plant") || lower.contains("bombpl") {
         // Ignore duplicate plant/radio notification within 5s so `planted_at` does not jitter.
-        if st.active && (now - st.planted_at).abs() <= 5.0 {
+        if st.active && (now - st.planted_at).abs() <= bomb_timer::RESET_WINDOW_SECS {
             return;
         }
         let (duration, calibrated) = match valid_cvar_duration(cvar_timer) {
             Some(d) => (d, true),
-            None => (DEFAULT_C4_DURATION, false),
+            None => (bomb_timer::DEFAULT_C4_DURATION, false),
         };
         st.active = true;
         st.planted_at = now;
@@ -89,25 +87,20 @@ pub fn on_sound(sample: &str, now: f32, cvar_timer: Option<f32>) {
 
     // GoldSrc `CC4::C4Think` switches beep tiers at remaining-time thresholds:
     // beep2 <= 30s, beep3 <= 20s, beep4 <= 10s, beep5 <= 5s.
-    let beep_info = if lower.contains("c4_beep1") {
-        Some((None, 35.0))
-    } else if lower.contains("c4_beep2") {
-        Some((Some(30.0), 25.0))
-    } else if lower.contains("c4_beep3") {
-        Some((Some(20.0), 15.0))
-    } else if lower.contains("c4_beep4") {
-        Some((Some(10.0), 7.5))
-    } else if lower.contains("c4_beep5") {
-        Some((Some(5.0), 2.5))
-    } else {
-        None
+    let beep_info = match lower {
+        l if l.contains("c4_beep1") => Some((None, bomb_timer::BEEP_TIERS[0].1)),
+        l if l.contains("c4_beep2") => Some((Some(bomb_timer::BEEP_TIERS[1].0), bomb_timer::BEEP_TIERS[1].1)),
+        l if l.contains("c4_beep3") => Some((Some(bomb_timer::BEEP_TIERS[2].0), bomb_timer::BEEP_TIERS[2].1)),
+        l if l.contains("c4_beep4") => Some((Some(bomb_timer::BEEP_TIERS[3].0), bomb_timer::BEEP_TIERS[3].1)),
+        l if l.contains("c4_beep5") => Some((Some(bomb_timer::BEEP_TIERS[4].0), bomb_timer::BEEP_TIERS[4].1)),
+        _ => None,
     };
 
     if let Some((threshold_opt, rem_est)) = beep_info {
         if !st.active {
             let (duration, calibrated) = match valid_cvar_duration(cvar_timer) {
                 Some(d) => (d, true),
-                None => (DEFAULT_C4_DURATION, false),
+                None => (bomb_timer::DEFAULT_C4_DURATION, false),
             };
             st.active = true;
             st.duration = duration;
@@ -146,10 +139,14 @@ pub fn poll(now: f32) -> Option<(f32, f32)> {
         || now <= 0.0
         || now + 0.5 < st.last_poll_at
         || now < st.planted_at
-        || (now - st.planted_at) > st.duration + POST_DETONATION_GRACE_SECS
+        || (now - st.planted_at) > st.duration + bomb_timer::POST_DETONATION_GRACE_SECS
     {
         st.active = false;
-        st.last_poll_at = if now.is_finite() && now > 0.0 { now } else { 0.0 };
+        st.last_poll_at = if now.is_finite() && now > 0.0 {
+            now
+        } else {
+            0.0
+        };
         return None;
     }
 

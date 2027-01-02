@@ -3,10 +3,8 @@
 use std::cell::Cell;
 
 use crate::config::Config;
-use crate::sdk::{buttons, consts, usercmd::UserCmd};
-
-const CARDINAL_IMPULSE: f32 = 126.6;
-const DIAGONAL_IMPULSE: f32 = 89.6;
+use crate::core::constants::movement;
+use crate::sdk::{buttons, constants, user_cmd::UserCmd};
 
 thread_local! {
     static FLIP: Cell<bool> = const { Cell::new(false) };
@@ -22,15 +20,15 @@ pub fn apply_step(cmd: &mut UserCmd, flip: bool) {
     let sign = if flip { 1.0 } else { -1.0 };
 
     if (fwd && left) || (back && right) {
-        cmd.sidemove += sign * DIAGONAL_IMPULSE;
-        cmd.forwardmove += sign * DIAGONAL_IMPULSE;
+        cmd.sidemove += sign * movement::DIAGONAL_IMPULSE;
+        cmd.forwardmove += sign * movement::DIAGONAL_IMPULSE;
     } else if (fwd && right) || (back && left) {
-        cmd.sidemove += sign * DIAGONAL_IMPULSE;
-        cmd.forwardmove -= sign * DIAGONAL_IMPULSE;
+        cmd.sidemove += sign * movement::DIAGONAL_IMPULSE;
+        cmd.forwardmove -= sign * movement::DIAGONAL_IMPULSE;
     } else if fwd || back {
-        cmd.sidemove += sign * CARDINAL_IMPULSE;
+        cmd.sidemove += sign * movement::CARDINAL_IMPULSE;
     } else if left || right {
-        cmd.forwardmove += sign * CARDINAL_IMPULSE;
+        cmd.forwardmove += sign * movement::CARDINAL_IMPULSE;
     }
 }
 
@@ -39,7 +37,7 @@ pub fn apply_step(cmd: &mut UserCmd, flip: bool) {
 pub fn run(cfg: &Config, cmd: &mut UserCmd, flags: i32, speed_2d: f32, fall_velocity: f32) {
     if !cfg.movement.fastrun.value
         || cfg.movement.double_duck.value
-        || (flags & consts::FL_ONGROUND) == 0
+        || (flags & constants::FL_ONGROUND) == 0
         || speed_2d <= 1.0
         || fall_velocity.abs() > 1.0
     {

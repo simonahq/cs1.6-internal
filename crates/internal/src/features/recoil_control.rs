@@ -6,15 +6,15 @@
 use std::cell::Cell;
 
 use crate::config::config::RcsConfig;
+use crate::core::constants::rcs;
 use crate::features::aimbot::wrap_angle;
 use crate::sdk::buttons;
 use crate::sdk::engine::EngineApi;
-use crate::sdk::usercmd::UserCmd;
-use crate::sdk::vec::Vec3;
+use crate::sdk::user_cmd::UserCmd;
+use crate::sdk::vector::Vec3;
 
 /// Verified CS 1.6 server recoil multiplier (`v_angle + punchangle * 2.0`).
-pub const GOLDSRC_PUNCH_SCALE: f32 = 2.0;
-const PUNCH_EPS: f32 = 1e-4;
+pub use crate::core::constants::rcs::GOLDSRC_PUNCH_SCALE;
 
 thread_local! {
     static PREV_PUNCH: Cell<Vec3> = const { Cell::new(Vec3::new(0.0, 0.0, 0.0)) };
@@ -23,7 +23,7 @@ thread_local! {
 
 #[inline]
 fn is_zero(v: Vec3) -> bool {
-    v.x.abs() < PUNCH_EPS && v.y.abs() < PUNCH_EPS
+    v.x.abs() < rcs::PUNCH_EPS && v.y.abs() < rcs::PUNCH_EPS
 }
 
 /// Clears tracked recoil state (e.g. on death or spectating).

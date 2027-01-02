@@ -280,6 +280,8 @@ fn serialize_rage_profile(prefix: &str, p: &WeaponRageProfile, include_override:
          {prefix}.auto_scope={}\n\
          {prefix}.dormant_aim={}\n\
          {prefix}.team_check={}\n\
+         {prefix}.smoke_check={}\n\
+         {prefix}.flash_check={}\n\
          {prefix}.head={}\n\
          {prefix}.chest={}\n\
          {prefix}.stomach={}\n\
@@ -299,6 +301,8 @@ fn serialize_rage_profile(prefix: &str, p: &WeaponRageProfile, include_override:
         p.auto_scope,
         p.dormant_aim,
         p.team_check,
+        p.smoke_check,
+        p.flash_check,
         p.head,
         p.chest,
         p.stomach,
@@ -464,7 +468,11 @@ pub fn serialize(cfg: &Config) -> String {
     push_bind(&mut out, "movement.jumpbug.bind", cfg.movement.jumpbug.bind);
     push_bind(&mut out, "combat.no_recoil.bind", cfg.combat.no_recoil.bind);
     push_bind(&mut out, "combat.no_spread.bind", cfg.combat.no_spread.bind);
-    push_bind(&mut out, "combat.auto_pistol.bind", cfg.combat.auto_pistol.bind);
+    push_bind(
+        &mut out,
+        "combat.auto_pistol.bind",
+        cfg.combat.auto_pistol.bind,
+    );
     push_bind(&mut out, "combat.fakelag.bind", cfg.combat.fakelag.bind);
     push_bind(&mut out, "combat.backtrack.bind", cfg.combat.backtrack.bind);
     push_bind(
@@ -485,8 +493,16 @@ pub fn serialize(cfg: &Config) -> String {
         "visuals.viewmodel_offset.bind",
         cfg.visuals.viewmodel_offset.bind,
     );
-    push_bind(&mut out, "visuals.world_fog.bind", cfg.visuals.world_fog.bind);
-    push_bind(&mut out, "visuals.nightmode.bind", cfg.visuals.nightmode.bind);
+    push_bind(
+        &mut out,
+        "visuals.world_fog.bind",
+        cfg.visuals.world_fog.bind,
+    );
+    push_bind(
+        &mut out,
+        "visuals.nightmode.bind",
+        cfg.visuals.nightmode.bind,
+    );
     push_bind(&mut out, "visuals.skybox.bind", cfg.visuals.skybox.bind);
     push_bind(
         &mut out,
@@ -505,7 +521,11 @@ pub fn serialize(cfg: &Config) -> String {
     );
     out.push_str(&format!("aim.master={}\n", cfg.aim.master.value));
     push_bind(&mut out, "aim.master.bind", cfg.aim.master.bind);
-    out.push_str(&serialize_aim_profile("aim.global", cfg.aim.global(), false));
+    out.push_str(&serialize_aim_profile(
+        "aim.global",
+        cfg.aim.global(),
+        false,
+    ));
     for slot in WeaponSlot::ALL.into_iter().skip(1) {
         let prof = &cfg.aim.profiles[slot.index()];
         if prof.override_global {
@@ -548,7 +568,11 @@ pub fn serialize(cfg: &Config) -> String {
     push_number_bind(&mut out, "trigger.delay_ms", &cfg.trigger.delay_ms);
     out.push_str(&format!("rage.master={}\n", cfg.rage.master.value));
     push_bind(&mut out, "rage.master.bind", cfg.rage.master.bind);
-    out.push_str(&serialize_rage_profile("rage.global", cfg.rage.global(), false));
+    out.push_str(&serialize_rage_profile(
+        "rage.global",
+        cfg.rage.global(),
+        false,
+    ));
     for slot in WeaponSlot::ALL.into_iter().skip(1) {
         let prof = &cfg.rage.profiles[slot.index()];
         if prof.override_global {
@@ -850,6 +874,8 @@ fn apply_rage_profile_kv(field: &str, v: &str, p: &mut WeaponRageProfile) {
         "auto_scope" => set_bool(v, &mut p.auto_scope),
         "dormant_aim" => set_bool(v, &mut p.dormant_aim),
         "team_check" => set_bool(v, &mut p.team_check),
+        "smoke_check" => set_bool(v, &mut p.smoke_check),
+        "flash_check" => set_bool(v, &mut p.flash_check),
         "head" => set_bool(v, &mut p.head),
         "chest" => set_bool(v, &mut p.chest),
         "stomach" => set_bool(v, &mut p.stomach),
@@ -1008,7 +1034,9 @@ pub fn deserialize_into(text: &str, cfg: &mut Config) {
                     cfg.visuals.thirdperson_dist.set(n);
                 }
             }
-            "visuals.thirdperson_dist.bind" => apply_bind(v, &mut cfg.visuals.thirdperson_dist.bind),
+            "visuals.thirdperson_dist.bind" => {
+                apply_bind(v, &mut cfg.visuals.thirdperson_dist.bind)
+            }
             "visuals.thirdperson_dist.bind_target" => {
                 if let Ok(n) = v.parse::<f32>() {
                     cfg.visuals.thirdperson_dist.set_bind_target(n);
@@ -1043,7 +1071,9 @@ pub fn deserialize_into(text: &str, cfg: &mut Config) {
                 }
             }
             "visuals.viewmodel_offset" => set_bool(v, &mut cfg.visuals.viewmodel_offset.value),
-            "visuals.viewmodel_offset.bind" => apply_bind(v, &mut cfg.visuals.viewmodel_offset.bind),
+            "visuals.viewmodel_offset.bind" => {
+                apply_bind(v, &mut cfg.visuals.viewmodel_offset.bind)
+            }
             "visuals.viewmodel_x" => {
                 if let Ok(n) = v.parse::<f32>() {
                     cfg.visuals.viewmodel_x.set(n);
@@ -1092,8 +1122,11 @@ pub fn deserialize_into(text: &str, cfg: &mut Config) {
             "visuals.skybox.bind" => apply_bind(v, &mut cfg.visuals.skybox.bind),
             "visuals.skybox_preset" => {
                 if let Ok(idx) = v.parse::<usize>() {
-                    cfg.visuals.skybox_preset =
-                        idx.min(crate::config::config::SKYBOX_PRESETS.len().saturating_sub(1));
+                    cfg.visuals.skybox_preset = idx.min(
+                        crate::config::config::SKYBOX_PRESETS
+                            .len()
+                            .saturating_sub(1),
+                    );
                 }
             }
             "visuals.hands_chams" => set_bool(v, &mut cfg.visuals.hands_chams.value),
@@ -1167,8 +1200,11 @@ pub fn deserialize_into(text: &str, cfg: &mut Config) {
             "antiaim.enabled.bind" => apply_bind(v, &mut cfg.antiaim.enabled.bind),
             "antiaim.pitch_mode" => {
                 if let Ok(idx) = v.parse::<usize>() {
-                    cfg.antiaim.pitch_mode =
-                        idx.min(crate::config::config::AA_PITCH_MODES.len().saturating_sub(1));
+                    cfg.antiaim.pitch_mode = idx.min(
+                        crate::config::config::AA_PITCH_MODES
+                            .len()
+                            .saturating_sub(1),
+                    );
                 }
             }
             "antiaim.yaw_mode" => {

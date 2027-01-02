@@ -1,18 +1,18 @@
 use simona_cs16::features::backtrack::{BacktrackRecord, select_best_lerp_msec};
-use simona_cs16::features::{autopistol, fakelag, norecoil, nospread};
-use simona_cs16::sdk::{buttons, usercmd::UserCmd, vec::Vec3, weapons::WeaponSlot};
+use simona_cs16::features::{auto_pistol, fake_lag, no_recoil, no_spread};
+use simona_cs16::sdk::{buttons, user_cmd::UserCmd, vector::Vec3, weapons::WeaponSlot};
 
 #[test]
 fn norecoil_subtracts_2x_punchangle() {
-    let next = norecoil::compensate_cmd_angles(Vec3::new(10.0, 20.0, 0.0), Vec3::new(-2.0, 1.0, 0.0));
+    let next = no_recoil::compensate_cmd_angles(Vec3::new(10.0, 20.0, 0.0), Vec3::new(-2.0, 1.0, 0.0));
     assert!((next.x - 14.0).abs() < 0.01);
     assert!((next.y - 18.0).abs() < 0.01);
 }
 
 #[test]
 fn nospread_random_is_deterministic_and_bounded() {
-    let a = nospread::shared_random_float(12345, -0.5, 0.5);
-    let b = nospread::shared_random_float(12345, -0.5, 0.5);
+    let a = no_spread::shared_random_float(12345, -0.5, 0.5);
+    let b = no_spread::shared_random_float(12345, -0.5, 0.5);
     assert_eq!(a, b);
     assert!((-0.5..=0.5).contains(&a));
 
@@ -22,12 +22,12 @@ fn nospread_random_is_deterministic_and_bounded() {
         Vec3::new(-45.0, 135.0, 0.0),
         Vec3::new(60.0, -120.0, 0.0),
     ] {
-        let out = nospread::compensate_spread(12345, spread, in_angles);
-        let sx = (nospread::shared_random_float(12346, -0.5, 0.5)
-            + nospread::shared_random_float(12347, -0.5, 0.5))
+        let out = no_spread::compensate_spread(12345, spread, in_angles);
+        let sx = (no_spread::shared_random_float(12346, -0.5, 0.5)
+            + no_spread::shared_random_float(12347, -0.5, 0.5))
             * spread;
-        let sy = (nospread::shared_random_float(12348, -0.5, 0.5)
-            + nospread::shared_random_float(12349, -0.5, 0.5))
+        let sy = (no_spread::shared_random_float(12348, -0.5, 0.5)
+            + no_spread::shared_random_float(12349, -0.5, 0.5))
             * spread;
         let (sp, cp) = out.x.to_radians().sin_cos();
         let (syaw, cyaw) = out.y.to_radians().sin_cos();
@@ -59,7 +59,7 @@ fn fix_move_preserves_world_velocity_vector() {
             ..Default::default()
         };
         let want = world_vel(old_yaw, cmd.forwardmove, cmd.sidemove);
-        nospread::fix_move(&mut cmd, old_yaw, new_yaw);
+        no_spread::fix_move(&mut cmd, old_yaw, new_yaw);
         let got = world_vel(new_yaw, cmd.forwardmove, cmd.sidemove);
         assert!((got.0 - want.0).abs() < 0.2, "x mismatch: {got:?} vs {want:?}");
         assert!((got.1 - want.1).abs() < 0.2, "y mismatch: {got:?} vs {want:?}");
@@ -70,13 +70,13 @@ fn fix_move_preserves_world_velocity_vector() {
 fn fakelag_chokes_up_to_limit_and_flushes_on_shot() {
     let mut choked = 0u32;
     let mut jitter = false;
-    assert!(fakelag::decide_choke(true, 0, 2, false, 200.0, 0.01, &mut choked, &mut jitter));
-    assert!(fakelag::decide_choke(true, 0, 2, false, 200.0, 0.01, &mut choked, &mut jitter));
-    assert!(!fakelag::decide_choke(true, 0, 2, false, 200.0, 0.01, &mut choked, &mut jitter));
+    assert!(fake_lag::decide_choke(true, 0, 2, false, 200.0, 0.01, &mut choked, &mut jitter));
+    assert!(fake_lag::decide_choke(true, 0, 2, false, 200.0, 0.01, &mut choked, &mut jitter));
+    assert!(!fake_lag::decide_choke(true, 0, 2, false, 200.0, 0.01, &mut choked, &mut jitter));
 
     // Firing tick must immediately flush even mid-choke.
-    assert!(fakelag::decide_choke(true, 0, 6, false, 200.0, 0.01, &mut choked, &mut jitter));
-    assert!(!fakelag::decide_choke(true, 0, 6, true, 200.0, 0.01, &mut choked, &mut jitter));
+    assert!(fake_lag::decide_choke(true, 0, 6, false, 200.0, 0.01, &mut choked, &mut jitter));
+    assert!(!fake_lag::decide_choke(true, 0, 6, true, 200.0, 0.01, &mut choked, &mut jitter));
     assert_eq!(choked, 0);
 }
 
@@ -140,19 +140,19 @@ fn backtrack_goldsrc_lag_comp_accounts_for_latency_unlagpush_and_caps() {
 
 #[test]
 fn autopistol_alternates_attack_and_recognizes_pistols() {
-    assert!(autopistol::is_pistol(WeaponSlot::Deagle));
-    assert!(autopistol::is_pistol(WeaponSlot::Usp));
-    assert!(!autopistol::is_pistol(WeaponSlot::Ak47));
+    assert!(auto_pistol::is_pistol(WeaponSlot::Deagle));
+    assert!(auto_pistol::is_pistol(WeaponSlot::Usp));
+    assert!(!auto_pistol::is_pistol(WeaponSlot::Ak47));
 
     let mut cmd = UserCmd {
         buttons: buttons::IN_ATTACK,
         ..Default::default()
     };
-    let held1 = autopistol::apply_step(&mut cmd, false);
+    let held1 = auto_pistol::apply_step(&mut cmd, false);
     assert!(held1);
     assert_ne!(cmd.buttons & buttons::IN_ATTACK, 0);
 
-    let held2 = autopistol::apply_step(&mut cmd, held1);
+    let held2 = auto_pistol::apply_step(&mut cmd, held1);
     assert!(!held2);
     assert_eq!(cmd.buttons & buttons::IN_ATTACK, 0);
 }

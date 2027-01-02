@@ -3,7 +3,6 @@ use std::ffi::{c_char, c_double, c_float, c_int, c_uchar, c_uint, c_void};
 use imgui::internal::RawWrapper;
 use imgui::{DrawCmd, DrawData, DrawIdx, DrawVert, FontAtlasTexture};
 
-// OpenGL 1.1 constants used by the fixed-function ImGui renderer.
 const GL_UNSIGNED_BYTE: c_uint = 0x1401;
 const GL_UNSIGNED_SHORT: c_uint = 0x1403;
 const GL_UNSIGNED_INT: c_uint = 0x1405;
@@ -171,7 +170,12 @@ impl GlRenderer {
     }
 
     pub fn upload_font_atlas(&mut self, atlas: FontAtlasTexture<'_>) -> imgui::TextureId {
-        let tex = Self::upload_rgba_into(&mut self.font_texture, atlas.width, atlas.height, atlas.data);
+        let tex = Self::upload_rgba_into(
+            &mut self.font_texture,
+            atlas.width,
+            atlas.height,
+            atlas.data,
+        );
         imgui::TextureId::new(tex as usize)
     }
 
@@ -181,7 +185,12 @@ impl GlRenderer {
     }
 
     /// Uploads a standalone RGBA texture managed by this renderer and freed on `destroy`/`Drop`.
-    pub fn upload_rgba_texture(&mut self, width: u32, height: u32, rgba: &[u8]) -> imgui::TextureId {
+    pub fn upload_rgba_texture(
+        &mut self,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> imgui::TextureId {
         let mut slot: c_uint = 0;
         let tex = Self::upload_rgba_into(&mut slot, width, height, rgba);
         if tex != 0 {

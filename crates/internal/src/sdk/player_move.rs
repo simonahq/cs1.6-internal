@@ -1,8 +1,8 @@
 //! Safe reader for GoldSrc `playermove_s` fields using offsets from `core::offsets::pmove`.
 
-use crate::core::offsets::pmove as off;
-use crate::sdk::consts;
-use crate::sdk::vec::Vec3;
+use crate::core::offsets::pmove;
+use crate::sdk::constants;
+use crate::sdk::vector::Vec3;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PlayerMoveState {
@@ -39,44 +39,44 @@ pub unsafe fn read_state_from_ptr_var(pmove_var_addr: usize) -> Option<PlayerMov
         return None;
     }
 
-    let mut flags = unsafe { pmove.add(off::FLAGS).cast::<i32>().read() };
-    let onground = unsafe { pmove.add(off::ONGROUND).cast::<i32>().read() };
+    let mut flags = unsafe { pmove.add(pmove::FLAGS).cast::<i32>().read() };
+    let onground = unsafe { pmove.add(pmove::ONGROUND).cast::<i32>().read() };
     if onground == -1 {
-        flags &= !consts::FL_ONGROUND;
+        flags &= !constants::FL_ONGROUND;
     } else {
-        flags |= consts::FL_ONGROUND;
+        flags |= constants::FL_ONGROUND;
     }
-    let orig = unsafe { pmove.add(off::ORIGIN).cast::<[f32; 3]>().read_unaligned() };
-    let vel = unsafe { pmove.add(off::VELOCITY).cast::<[f32; 3]>().read_unaligned() };
-    let vofs = unsafe { pmove.add(off::VIEW_OFS).cast::<[f32; 3]>().read_unaligned() };
+    let orig = unsafe { pmove.add(pmove::ORIGIN).cast::<[f32; 3]>().read_unaligned() };
+    let vel = unsafe { pmove.add(pmove::VELOCITY).cast::<[f32; 3]>().read_unaligned() };
+    let vofs = unsafe { pmove.add(pmove::VIEW_OFS).cast::<[f32; 3]>().read_unaligned() };
     let pa = unsafe {
         pmove
-            .add(off::PUNCHANGLE)
+            .add(pmove::PUNCHANGLE)
             .cast::<[f32; 3]>()
             .read_unaligned()
     };
     let next_primary_attack = unsafe {
         pmove
-            .add(off::FL_NEXT_PRIMARY_ATTACK)
+            .add(pmove::FL_NEXT_PRIMARY_ATTACK)
             .cast::<f32>()
             .read_unaligned()
     };
-    let in_duck = unsafe { pmove.add(off::B_IN_DUCK).cast::<i32>().read() } != 0;
+    let in_duck = unsafe { pmove.add(pmove::B_IN_DUCK).cast::<i32>().read() } != 0;
     let fall_velocity = unsafe {
         pmove
-            .add(off::FL_FALL_VELOCITY)
+            .add(pmove::FL_FALL_VELOCITY)
             .cast::<f32>()
             .read_unaligned()
     };
-    let usehull = unsafe { pmove.add(off::USEHULL).cast::<i32>().read() };
-    let old_buttons = unsafe { pmove.add(off::OLD_BUTTONS).cast::<i32>().read() };
-    let dead = unsafe { pmove.add(off::DEAD).cast::<i32>().read() } != 0;
-    let spectator = unsafe { pmove.add(off::SPECTATOR).cast::<i32>().read() } != 0;
-    let movetype = unsafe { pmove.add(off::MOVETYPE).cast::<i32>().read() };
-    let maxspeed = unsafe { pmove.add(off::MAXSPEED).cast::<f32>().read_unaligned() };
+    let usehull = unsafe { pmove.add(pmove::USEHULL).cast::<i32>().read() };
+    let old_buttons = unsafe { pmove.add(pmove::OLD_BUTTONS).cast::<i32>().read() };
+    let dead = unsafe { pmove.add(pmove::DEAD).cast::<i32>().read() } != 0;
+    let spectator = unsafe { pmove.add(pmove::SPECTATOR).cast::<i32>().read() } != 0;
+    let movetype = unsafe { pmove.add(pmove::MOVETYPE).cast::<i32>().read() };
+    let maxspeed = unsafe { pmove.add(pmove::MAXSPEED).cast::<f32>().read_unaligned() };
     let client_maxspeed = unsafe {
         pmove
-            .add(off::CLIENT_MAXSPEED)
+            .add(pmove::CLIENT_MAXSPEED)
             .cast::<f32>()
             .read_unaligned()
     };

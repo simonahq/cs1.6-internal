@@ -252,6 +252,8 @@ unsafe extern "system" fn hooked_wgl_swap_buffers(hdc: *mut c_void) -> i32 {
         }
         crate::simona_cs16_set_mouse_button(0, input.mouse_left);
         crate::simona_cs16_set_mouse_button(1, input.mouse_right);
+        crate::simona_cs16_set_mouse_button(3, input.mouse_x1);
+        crate::simona_cs16_set_mouse_button(4, input.mouse_x2);
         crate::system::input::poll_keyboard(menu_open);
 
         let (w, h) = current_viewport();

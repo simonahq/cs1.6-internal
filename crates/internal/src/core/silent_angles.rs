@@ -5,9 +5,9 @@
 //! do not contend for `UserCmd::viewangles` or duplicate movement corrections.
 
 use crate::features::aimbot::wrap_angle;
-use crate::features::nospread::fix_move;
-use crate::sdk::usercmd::UserCmd;
-use crate::sdk::vec::Vec3;
+use crate::features::no_spread::fix_move;
+use crate::sdk::user_cmd::UserCmd;
+use crate::sdk::vector::Vec3;
 
 /// Priority levels for silent `UserCmd::viewangles` requests within a single `CL_CreateMove` tick.
 /// Higher priority wins (e.g. a firing Silent Aim / Ragebot shot overrides passive Anti-Aim).

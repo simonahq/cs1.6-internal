@@ -3,8 +3,8 @@ use simona_cs16::features::aimbot::{
     angles_to_point, forward_from_angles, segment_hits_sphere, smooth_viewangles, wrap_angle,
 };
 use simona_cs16::features::targeting::ray_hits_aabb;
-use simona_cs16::sdk::usercmd::UserCmd;
-use simona_cs16::sdk::vec::Vec3;
+use simona_cs16::sdk::user_cmd::UserCmd;
+use simona_cs16::sdk::vector::Vec3;
 
 #[test]
 fn angles_and_direction_round_trip() {

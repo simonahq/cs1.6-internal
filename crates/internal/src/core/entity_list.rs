@@ -1,6 +1,6 @@
 //! Entity list container for local/offline HUD and analytics.
 
-use crate::sdk::vec::Vec3;
+use crate::sdk::vector::Vec3;
 
 #[derive(Debug, Default, Clone)]
 pub struct EntityInfo {

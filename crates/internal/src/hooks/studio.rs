@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::config::config::EspGroupConfig;
 use crate::core::offsets::{
-    cl_entity as ent_off, entity_state as es, engine_studio_api as esa, studio as st,
-    studio_interface as si, Offsets,
+    Offsets, cl_entity as ent_off, engine_studio_api as esa, entity_state as es, studio as st,
+    studio_interface as si,
 };
 use crate::sdk::cl_entity::{
     is_point_visible, local_player_eye, local_player_index, player_dead, player_team,
@@ -14,7 +14,7 @@ use crate::sdk::cl_entity::{
 use crate::sdk::engine::EngineApi;
 use crate::sdk::event_api::EventApi;
 use crate::sdk::studio::EngineStudioApi;
-use crate::sdk::vec::Vec3;
+use crate::sdk::vector::Vec3;
 use crate::system::{gl, memory};
 
 type DrawModelFn = unsafe extern "C" fn(flags: i32) -> i32;
@@ -395,7 +395,7 @@ unsafe fn draw_entity<F: FnMut(i32) -> i32>(
     let local_idx = local_player_index(api);
     if index == local_idx {
         let _pitch_restore = if cfg.visuals.thirdperson.value && (flags & st::STUDIO_RENDER) != 0 {
-            crate::features::antiaim::last_active_pitch()
+            crate::features::anti_aim::last_active_pitch()
                 .map(|aa_pitch| unsafe { LocalPitchRestore::save_and_set(ent, -aa_pitch / 3.0) })
         } else {
             None
@@ -403,12 +403,12 @@ unsafe fn draw_entity<F: FnMut(i32) -> i32>(
         if cfg.combat.fakelag.value
             && cfg.combat.fakelag_chams
             && (flags & st::STUDIO_RENDER) != 0
-            && let Some(ghost_origin) = crate::features::fakelag::last_sent_origin()
+            && let Some(ghost_origin) = crate::features::fake_lag::last_sent_origin()
         {
             let cur_origin = unsafe { entity_world_origin(ent) };
             let moved = cur_origin.sub(ghost_origin).length_3d() > 3.0;
-            let stationary_aa = crate::features::fakelag::is_choking()
-                && crate::features::antiaim::last_active_pitch().is_some();
+            let stationary_aa = crate::features::fake_lag::is_choking()
+                && crate::features::anti_aim::last_active_pitch().is_some();
             if moved || stationary_aa {
                 unsafe {
                     draw_ghost_model(
@@ -438,7 +438,6 @@ unsafe fn draw_entity<F: FnMut(i32) -> i32>(
     let client_time = api.client_time().unwrap_or(0.0);
     let is_dead = player_dead(extra_info, index);
 
-    // Render real 3D player model ghost at the oldest valid Backtrack origin.
     if !is_teammate
         && !is_dead
         && cfg.combat.backtrack.value
@@ -467,7 +466,7 @@ unsafe fn draw_entity<F: FnMut(i32) -> i32>(
     }
 
     let _anim_restore = if cfg.anim_fixer.enabled.value {
-        crate::features::animfix::apply(ent, client_time)
+        crate::features::animation_fixer::apply(ent, client_time)
     } else {
         None
     };
@@ -617,7 +616,11 @@ pub fn install(offsets: &Offsets) -> bool {
         let orig_player = unsafe { slot_player.read_volatile() };
         let hook_model = hooked_draw_model as *const () as usize;
         let hook_player = hooked_draw_player as *const () as usize;
-        if orig_model == 0 || orig_player == 0 || orig_model == hook_model || orig_player == hook_player {
+        if orig_model == 0
+            || orig_player == 0
+            || orig_model == hook_model
+            || orig_player == hook_player
+        {
             return false;
         }
         ORIG_DRAW_MODEL.store(orig_model, Ordering::Release);
@@ -645,9 +648,8 @@ pub fn uninstall() {
                 unsafe { patch_slot((table + si::STUDIO_DRAW_MODEL) as *mut usize, orig_model) };
         }
         if orig_player != 0 {
-            let _ = unsafe {
-                patch_slot((table + si::STUDIO_DRAW_PLAYER) as *mut usize, orig_player)
-            };
+            let _ =
+                unsafe { patch_slot((table + si::STUDIO_DRAW_PLAYER) as *mut usize, orig_player) };
         }
     }
     if points_slot != 0 && orig_points != 0 {

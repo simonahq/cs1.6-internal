@@ -2,7 +2,7 @@ use simona_cs16::config::Config;
 use simona_cs16::sdk::cl_entity::{
     DropKind, classify_drop_model, collect_sound_rings, record_sound_ring,
 };
-use simona_cs16::sdk::vec::Vec3;
+use simona_cs16::sdk::vector::Vec3;
 
 #[test]
 fn classifies_world_drop_models() {
@@ -82,7 +82,7 @@ fn sound_rings_progress_and_expire() {
 
 #[test]
 fn he_self_damage_scales_with_distance_and_cover() {
-    use simona_cs16::features::grenade_pred::estimate_he_self_damage;
+    use simona_cs16::features::grenade_prediction::estimate_he_self_damage;
     let p = Vec3::new(0.0, 0.0, 0.0);
     assert_eq!(estimate_he_self_damage(p, Vec3::new(400.0, 0.0, 0.0), true), 0);
     let open = estimate_he_self_damage(p, Vec3::new(100.0, 0.0, 0.0), true);

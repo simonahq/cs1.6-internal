@@ -10,6 +10,8 @@ pub struct InputSnapshot {
     pub mouse_pos: Option<(f32, f32)>,
     pub mouse_left: bool,
     pub mouse_right: bool,
+    pub mouse_x1: bool,
+    pub mouse_x2: bool,
 }
 
 #[allow(dead_code)]
